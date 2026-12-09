@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Queue, Stream } from 'effect';
+import { Context, Deferred, Effect, Layer, Queue, Scope, Stream } from 'effect';
 import { Inbox } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
@@ -7,6 +7,7 @@ import { TerminalHost } from './host/index.ts';
 interface Tagged {
   readonly seat: string;
   readonly event: SeatEvent;
+  readonly done?: Deferred.Deferred<void>;
 }
 
 /**
@@ -18,12 +19,15 @@ export class SeatFollower extends Context.Service<SeatFollower>()('rigs/daemon/S
     const inbox = yield* Inbox;
     const host = yield* TerminalHost;
     const queue = yield* Queue.unbounded<Tagged>();
+    // Followers belong to the daemon, not to the request that started the seat.
+    const scope = yield* Scope.Scope;
 
     yield* Stream.fromQueue(queue).pipe(
-      Stream.runForEach(({ seat, event }) =>
+      Stream.runForEach(({ seat, event, done }) =>
         inbox.seatEvent(seat, event).pipe(
           Effect.asVoid,
           Effect.catch((error) => Effect.logWarning(`could not apply ${event._tag} to ${seat}: ${String(error)}`)),
+          Effect.ensuring(done === undefined ? Effect.void : Deferred.succeed(done, undefined)),
         ),
       ),
       Effect.forkScoped,
@@ -34,11 +38,19 @@ export class SeatFollower extends Context.Service<SeatFollower>()('rigs/daemon/S
       host.events(seat).pipe(
         Stream.runForEach((event) => Queue.offer(queue, { seat, event })),
         Effect.catch((error) => Effect.logWarning(`event stream for ${seat} ended: ${error.message}`)),
-        Effect.forkScoped,
+        Effect.forkIn(scope),
         Effect.asVoid,
       );
 
-    return { follow };
+    /** Applies an event through the same queue, so it stays in order with followed events. Waits until applied. */
+    const apply = (seat: string, event: SeatEvent) =>
+      Effect.gen(function* () {
+        const done = yield* Deferred.make<void>();
+        yield* Queue.offer(queue, { seat, event, done });
+        yield* Deferred.await(done);
+      });
+
+    return { follow, apply };
   }),
 }) {
   static readonly layer = Layer.effect(SeatFollower, SeatFollower.make);

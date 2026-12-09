@@ -1,23 +1,27 @@
 import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { describe, expect, it } from '@effect/vitest';
-import { Effect, Layer, Stream } from 'effect';
+import { Context, Effect, Layer, Stream } from 'effect';
+import { BunHttpServer } from '@effect/platform-bun';
+import { HttpRouter } from 'effect/http';
+import { HttpApiBuilder } from 'effect/http-api';
+import { RigsApi } from '@rigs/api/http';
 import { Inbox, InboxMigrations } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
 import { SeatFollower } from './events.ts';
-import { DOORBELL_LINE, promptSubmit, sendMessage, startSeat } from './handlers.ts';
+import { DOORBELL_LINE, HandlersLive, promptSubmit, sendMessage, startSeat } from './handlers.ts';
 import { TerminalHost } from './host/index.ts';
 import type { HostError, SeatStatus } from './host/index.ts';
 import { hookSettings } from './settings.ts';
 
-const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = []) => {
+const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], stream?: Stream.Stream<SeatEvent>) => {
   const sent: Array<string> = [];
   const launched: Array<string> = [];
   const host = TerminalHost.of({
     launch: (options) => Effect.sync(() => void launched.push(options.seat)),
     send: (_seat, text) => Effect.sync(() => void sent.push(text)),
     status: (): Effect.Effect<SeatStatus, HostError> => Effect.succeed({ live: true, turn: 1, status, pid: 1 }),
-    events: () => Stream.fromIterable(events),
+    events: () => stream ?? Stream.fromIterable(events),
     kill: () => Effect.void,
   });
   const layer = SeatFollower.layer.pipe(
@@ -94,6 +98,39 @@ describe('handlers', () => {
         yield* Effect.yieldNow;
       }
       expect(yield* inbox.seatState('a')).toBe('busy');
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.live('keeps following events after the seats.start request has finished', () => {
+    const fake = makeFake(
+      null,
+      [],
+      Stream.fromEffect(Effect.sleep('100 millis').pipe(Effect.as({ _tag: 'TurnStarted' }))),
+    );
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+      const follower = yield* SeatFollower;
+      const host = yield* TerminalHost;
+      const services = Context.make(Inbox, inbox).pipe(
+        Context.add(TerminalHost, host),
+        Context.add(SeatFollower, follower),
+      );
+      const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
+      const response = yield* Effect.promise(() =>
+        web.handler(
+          new Request('http://localhost/seats', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ seat: 'a', cwd: '/tmp' }),
+          }),
+          services,
+        ),
+      );
+      expect(response.status).toBe(200);
+      yield* Effect.sleep('400 millis');
+      expect(yield* inbox.seatState('a')).toBe('busy');
+      yield* Effect.promise(() => web.dispose());
     }).pipe(Effect.provide(fake.layer));
   });
 });

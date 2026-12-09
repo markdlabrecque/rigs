@@ -60,7 +60,7 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   yield* follower.follow(request.seat);
   const status = yield* host.status(request.seat);
   if (status.status === 'blocked') {
-    yield* inbox.seatEvent(request.seat, { _tag: 'Blocked' });
+    yield* follower.apply(request.seat, { _tag: 'Blocked' });
   }
   const state = yield* inbox.seatState(request.seat);
   return { seat: request.seat, state: state ?? ('idle' as const) };
