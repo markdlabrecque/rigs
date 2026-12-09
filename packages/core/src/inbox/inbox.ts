@@ -99,7 +99,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     /**
      * Applies an hc event to a seat. Repeating an event changes nothing. A turn end while the seat is waking repeats
      * the turn end that preceded the ring and leaves the seat waking (a waking seat that never starts its turn is
-     * handled by the phase 2 timeout, not here). Returns the seat's new state.
+     * handled by the waking timeout in phase 1's second slice, not here). Returns the seat's new state.
      */
     const seatEvent = Effect.fn('Inbox.seatEvent')(function* (seat: string, event: SeatEvent) {
       const now = yield* Clock.currentTimeMillis;
