@@ -247,10 +247,21 @@ viewing a seat. Herdr 0.9.5 stays a working fallback behind the same interface.
 
 ### Phase 1: messaging spike
 
-The smallest test of the hybrid design: two Claude Code sessions in Herdr, an inbox server (SQLite and about 100
-lines), and `Stop`, `PostToolUse`, `UserPromptSubmit` and `Notification` hooks.
+The smallest test of the hybrid design: two Claude Code sessions in hc terminals, an inbox in SQLite, and `Stop`,
+`PostToolUse`, `UserPromptSubmit` and `Notification` hooks.
 **Exit:** messages sent to a busy agent arrive by hook; messages sent to an idle agent arrive by doorbell; a message
 sent during the busy-to-idle switch is never lost (test this in a loop).
+
+It's built as real packages (`core`, `daemon`, `hooks`, `cli`), not throwaway spikes, in two slices:
+
+1. **Wake an idle seat.** The inbox and its transactions in `core`; a daemon on a Unix socket with typed routes
+   (Effect `HttpApi`); one compiled hook binary; seats launched in hc with `RIGS_SEAT` set and Rigs' hooks passed
+   per launch; `rig send`. Exit: a message sent to an idle seat rings the doorbell and arrives in its next turn.
+2. **Busy delivery and the race.** `PostToolUse` and `Stop` deliver mail during a turn (with a cap on how often `Stop`
+   can extend one turn); `Notification` marks a seat blocked; a `waking` seat that never starts its turn times out.
+   Exit: the race test passes, both against SQLite with concurrent calls and end to end with two real seats.
+
+Message claiming, closing and redelivery stay out of phase 1; they come with `rig inbox` in phase 3.
 
 ### Phase 2: daemon and data model
 
