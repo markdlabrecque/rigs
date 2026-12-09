@@ -292,6 +292,33 @@ starts a seat in a trusted folder (`RIGS_E2E_TRUSTED_DIR`, default the repositor
 seat in an untrusted folder and checks that it is reported `blocked`. It prints the Claude Code, hc and Bun versions,
 cleans up after itself, and is not run by `bun run check` or CI.
 
+**End-to-end check for slice 2:** `RIGS_CLAUDE=~/bin/claude-router RIGS_E2E_ROUNDS=20 bun scripts/e2e-race.ts`
+(shared setup in `scripts/e2e-lib.ts`; not run by `bun run check` or CI). Seats launch through a wrapper adding
+`--permission-mode default` and allowing only `sleep` and a `rig-send` wrapper; hooks run through a wrapper that
+logs each call's start, end and whether it carried mail. It checks:
+
+- **Race:** seats `a` and `b` each run a turn of random `sleep`s and two `rig send`s to the other, and the script
+  sends a fifth message at a random moment. A round ends when both seats are idle (hc and daemon) with nothing
+  queued, checked twice 3 s apart. A message still queued then is lost.
+- **Blocked:** a message to a seat on a permission prompt (a Bash `touch` outside the allowed list) stays queued,
+  no doorbell is typed, and it is delivered once the prompt is answered.
+- **Esc:** a message waiting during a `sleep 30` that is interrupted with Esc is delivered by the doorbell.
+- **Done after Stop:** seat `stopcheck` has a Stop hook that waits 5 s and blocks once on its own. The script
+  follows hc's status events and compares their times with the hook log.
+
+Result (2026-12-09; Claude Code 2.1.341, hc 0.1.22, Bun 1.4.3):
+
+- Race: N = 20 rounds, 100 messages, 0 lost, 339 s. Hook calls that carried mail: `PostToolUse` 65,
+  `UserPromptSubmit` after a doorbell 28, `Stop` 2.
+- Blocked: passes.
+- Done after Stop: hc reports `done` only after `Stop` hooks finish. The two `Stop` calls ran 0–5.0 s and
+  5.5–10.5 s after the first began; hc's statuses were `working` before them and one `done` 9 ms after the last
+  ended, with no `done` in between. Same result in four runs.
+- **Esc: fails.** After Esc, hc goes `working` → `idle` with no `done`. The daemon's `toSeatEvent` ignores `idle`,
+  so the seat stays `busy` and the message stays queued (it waited 90 s). Treating `idle` as a turn end in
+  `toSeatEvent` made all four cases pass in a one-round run, but it is a change to the daemon, open for a
+  decision.
+
 Message claiming, closing and redelivery stay out of phase 1; they come with `rig inbox` in phase 3.
 
 **Spikes before the slices (2026-12-09; Claude Code 2.1.340, hc 0.1.22, Bun 1.4.3, Effect 4.2.1):**
