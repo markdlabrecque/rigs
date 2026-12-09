@@ -30,8 +30,12 @@ import { join } from 'node:path';
 
 import { countOf, DOORBELL, log, makeHarness, sleep, stateOf } from './e2e-lib.ts';
 
+const roundsText = process.env['RIGS_E2E_ROUNDS'] ?? '10';
+if (!/^[1-9]\d*$/.test(roundsText)) {
+  throw new Error(`RIGS_E2E_ROUNDS must be a positive whole number, got ${JSON.stringify(roundsText)}`);
+}
+const rounds = Number(roundsText);
 const h = makeHarness({ name: 'race' });
-const rounds = Number(process.env['RIGS_E2E_ROUNDS'] ?? '10');
 const STOP_DELAY_S = 5;
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -146,8 +150,10 @@ const randomInt = (max: number) => Math.floor(Math.random() * (max + 1));
 
 const raceCase = async () => {
   const seats = ['a', 'b'] as const;
-  let lost = 0;
+  // Ids of messages found still queued after a round. A set, so a message stuck across rounds counts once.
+  const lostIds = new Set<number>();
   let missing = 0;
+  let settledRounds = 0;
   const startedAt = Date.now();
   for (let round = 1; round <= rounds; round += 1) {
     const expected: Array<string> = [`r${round}-e2e`];
@@ -183,7 +189,9 @@ const raceCase = async () => {
     const queued = messages().filter((m) => m.state === 'queued');
     const bodies = new Set(messages().map((m) => m.body));
     const notSent = expected.filter((body) => !bodies.has(body));
-    lost += queued.length;
+    for (const m of queued) {
+      lostIds.add(m.id);
+    }
     missing += notSent.length;
     log(
       `round ${round}/${rounds}: ${outcome}, ${messages().length} messages so far, ` +
@@ -196,16 +204,19 @@ const raceCase = async () => {
       }
       break;
     }
+    settledRounds += 1;
   }
+  const lost = lostIds.size;
   const seconds = Math.round((Date.now() - startedAt) / 1000);
   const delivered = hookCalls().filter((call) => (call.seat === 'a' || call.seat === 'b') && call.got === 'mail');
   const byMode = (mode: string) => delivered.filter((call) => call.mode === mode).length;
   log(
-    `race: ${rounds} rounds in ${seconds}s, ${messages().length} messages, ${lost} lost, ${missing} never sent; ` +
+    `race: ${settledRounds}/${rounds} rounds settled in ${seconds}s, ${messages().length} messages, ${lost} lost, ${missing} never sent; ` +
       `hook calls that carried mail: prompt-submit ${byMode('prompt-submit')}, ` +
       `post-tool-use ${byMode('post-tool-use')}, stop ${byMode('stop')}`,
   );
-  h.check(lost === 0, `race: zero lost messages over ${rounds} rounds`);
+  h.check(settledRounds === rounds, `race: every round settled (${settledRounds}/${rounds})`);
+  h.check(lost === 0, `race: zero lost messages over ${settledRounds} rounds`);
   h.check(missing === 0, 'race: the seats sent every message they were asked to');
 };
 
