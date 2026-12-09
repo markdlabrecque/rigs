@@ -1,0 +1,14 @@
+{
+  "name": "@rigs/cli",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build --compile --minify --bytecode --outfile dist/rig src/main.ts",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
+    "test": "bun --bun vitest run"
+  },
+  "dependencies": {
+    "@rigs/api": "workspace:*",
+    "effect": "4.2.1"
+  }
+}

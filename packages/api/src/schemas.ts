@@ -120,3 +120,16 @@ export const StartSeatResponse = Schema.Struct({
   state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
 });
 export type StartSeatResponse = typeof StartSeatResponse.Type;
+
+/**
+ * Where the daemon listens: `RIGS_SOCKET` if set, else `rigs.sock` under `XDG_RUNTIME_DIR`, else under `/tmp`.
+ * Takes the environment as a parameter so callers and tests control it.
+ */
+export const resolveSocketPath = (env: Readonly<Record<string, string | undefined>>): string => {
+  const explicit = env['RIGS_SOCKET'];
+  if (explicit !== undefined && explicit !== '') {
+    return explicit;
+  }
+  const runtimeDir = env['XDG_RUNTIME_DIR'];
+  return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/rigs.sock`;
+};
