@@ -10,6 +10,9 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@effect/sql-sqlite-bun": "4.2.1",
+    "@rigs/api": "workspace:*",
     "@rigs/core": "workspace:*",
     "effect": "4.2.1"
   }
