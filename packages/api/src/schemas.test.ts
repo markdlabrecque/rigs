@@ -1,7 +1,14 @@
 import { describe, expect, it } from '@effect/vitest';
 import { Schema } from 'effect';
 
-import { HookInput, StopInput, UserPromptSubmitInput, UserPromptSubmitReply } from './schemas.ts';
+import {
+  HookInput,
+  PostToolUseReply,
+  StopInput,
+  StopReply,
+  UserPromptSubmitInput,
+  UserPromptSubmitReply,
+} from './schemas.ts';
 
 const base = { session_id: 's1', transcript_path: '/t.jsonl', cwd: '/w', prompt_id: 'p1' };
 
@@ -38,14 +45,44 @@ describe('hook inputs', () => {
 });
 
 describe('hook replies', () => {
+  const block = { decision: 'block', reason: 'x' };
+  const extra = { surprise: true };
+
+  const describeReply = <S extends Schema.Codec<unknown, unknown>>(name: string, schema: S, valid: unknown) => {
+    describe(name, () => {
+      const decode = Schema.decodeUnknownSync(schema);
+      const encode = Schema.encodeUnknownSync(schema);
+
+      it('accepts {} and its own valid shape', () => {
+        expect(decode({})).toEqual({});
+        expect(decode(valid)).toEqual(valid);
+        expect(encode({})).toEqual({});
+        expect(encode(valid)).toEqual(valid);
+      });
+
+      it('rejects an unknown key', () => {
+        expect(() => decode(extra)).toThrow(/surprise/);
+        expect(() => encode(extra)).toThrow(/surprise/);
+        expect(() => decode({ ...Object(valid), ...extra })).toThrow(/surprise/);
+      });
+    });
+  };
+
+  const promptReply = { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'x' } };
+  const toolReply = { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'x' } };
+  describeReply('UserPromptSubmitReply', UserPromptSubmitReply, promptReply);
+  describeReply('PostToolUseReply', PostToolUseReply, toolReply);
+  describeReply('StopReply', StopReply, block);
+
   // Claude Code reads `decision: "block"` on UserPromptSubmit as "erase the prompt", so it must never reach the wire.
-  it('does not let a Stop-style block through a UserPromptSubmit reply', () => {
-    const encoded = Schema.encodeUnknownSync(UserPromptSubmitReply)({ decision: 'block', reason: 'x' });
-    expect(encoded).not.toHaveProperty('decision');
+  it('rejects a Stop-style block on UserPromptSubmit and PostToolUse replies', () => {
+    for (const schema of [UserPromptSubmitReply, PostToolUseReply]) {
+      expect(() => Schema.decodeUnknownSync(schema)(block)).toThrow(/decision/);
+      expect(() => Schema.encodeUnknownSync(schema)(block)).toThrow(/decision/);
+    }
   });
 
   it('rejects a reply tagged for another hook event', () => {
-    const reply = { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'x' } };
-    expect(() => Schema.encodeUnknownSync(UserPromptSubmitReply)(reply)).toThrow(/hookEventName/);
+    expect(() => Schema.encodeUnknownSync(UserPromptSubmitReply)(toolReply)).toThrow(/hookEventName/);
   });
 });

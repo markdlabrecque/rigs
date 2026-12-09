@@ -1,4 +1,4 @@
-import { Schema } from 'effect';
+import { Effect, Schema, SchemaGetter } from 'effect';
 
 /** Fields every Claude Code hook input carries. Unknown extra fields are ignored when decoding. */
 const hookBase = {
@@ -37,33 +37,63 @@ export type StopInput = typeof StopInput.Type;
 export const HookInput = Schema.Union([UserPromptSubmitInput, PostToolUseInput, StopInput]);
 export type HookInput = typeof HookInput.Type;
 
-/** Reply for `UserPromptSubmit`: context added to the agent's turn, or an empty object to add nothing. */
-export const UserPromptSubmitReply = Schema.Struct({
-  hookSpecificOutput: Schema.optionalKey(
-    Schema.Struct({
-      hookEventName: Schema.Literal('UserPromptSubmit'),
-      additionalContext: Schema.String,
+/**
+ * Wraps a reply struct so unknown keys are an error on decode and on encode. Effect Schema strips them by default,
+ * and has no schema-level switch for `onExcessProperty`, so the inner struct is run with it set to `error`.
+ */
+const strictReply = <S extends Schema.Codec<unknown, unknown>>(inner: S) => {
+  // A declared (opaque) target, so the target side neither strips unknown keys nor pre-empts the inner codec's
+  // error message. The getters below do the real validation, so the guard only narrows the type.
+  const target = Schema.declare((input: unknown): input is S['Type'] => typeof input === 'object' && input !== null);
+  return Schema.Unknown.pipe(
+    Schema.decodeTo(target, {
+      decode: SchemaGetter.transformEffect((input: unknown, options) =>
+        Schema.decodeUnknownEffect(inner)(input, { ...options, onExcessProperty: 'error' }).pipe(
+          Effect.mapError((error) => error.issue),
+        ),
+      ),
+      encode: SchemaGetter.transformEffect((input: unknown, options) =>
+        Schema.encodeUnknownEffect(inner)(input, { ...options, onExcessProperty: 'error' }).pipe(
+          Effect.mapError((error) => error.issue),
+        ),
+      ),
     }),
-  ),
-});
+  );
+};
+
+/** Reply for `UserPromptSubmit`: context added to the agent's turn, or `{}` to add nothing. Unknown keys are rejected. */
+export const UserPromptSubmitReply = strictReply(
+  Schema.Struct({
+    hookSpecificOutput: Schema.optionalKey(
+      Schema.Struct({
+        hookEventName: Schema.Literal('UserPromptSubmit'),
+        additionalContext: Schema.String,
+      }),
+    ),
+  }),
+);
 export type UserPromptSubmitReply = typeof UserPromptSubmitReply.Type;
 
-/** Reply for `PostToolUse`: context added to the agent's turn, or an empty object to add nothing. */
-export const PostToolUseReply = Schema.Struct({
-  hookSpecificOutput: Schema.optionalKey(
-    Schema.Struct({
-      hookEventName: Schema.Literal('PostToolUse'),
-      additionalContext: Schema.String,
-    }),
-  ),
-});
+/** Reply for `PostToolUse`: context added to the agent's turn, or `{}` to add nothing. Unknown keys are rejected. */
+export const PostToolUseReply = strictReply(
+  Schema.Struct({
+    hookSpecificOutput: Schema.optionalKey(
+      Schema.Struct({
+        hookEventName: Schema.Literal('PostToolUse'),
+        additionalContext: Schema.String,
+      }),
+    ),
+  }),
+);
 export type PostToolUseReply = typeof PostToolUseReply.Type;
 
-/** Reply for `Stop`: block to continue the turn with `reason`, or an empty object to let it end. */
-export const StopReply = Schema.Union([
-  Schema.Struct({ decision: Schema.Literal('block'), reason: Schema.String }),
-  Schema.Struct({}),
-]);
+/** Reply for `Stop`: `{decision:'block', reason}` to continue the turn, or `{}` to let it end. Unknown keys are rejected. */
+export const StopReply = strictReply(
+  Schema.Struct({
+    decision: Schema.optionalKey(Schema.Literal('block')),
+    reason: Schema.optionalKey(Schema.String),
+  }),
+);
 export type StopReply = typeof StopReply.Type;
 
 export const SendRequest = Schema.Struct({
