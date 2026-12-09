@@ -1,8 +1,18 @@
-import { Context, Deferred, Effect, Layer, Queue, Scope, Stream } from 'effect';
+import { Context, Deferred, Effect, Fiber, Layer, Queue, Scope, Stream } from 'effect';
+import type { Duration } from 'effect';
 import { Inbox } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
 import { TerminalHost } from './host/index.ts';
+
+/** The only text the doorbell types. It never carries a message body. */
+export const DOORBELL_LINE = '[rig] You have new messages.';
+
+/** hc statuses that mean the seat is waiting for input. */
+const READY = new Set(['idle', 'done']);
+
+/** How long a waking seat may go without starting a turn before it is put back to idle. */
+export const DEFAULT_WAKING_TIMEOUT: Duration.Input = '30 seconds';
 
 interface Tagged {
   readonly seat: string;
@@ -10,22 +20,49 @@ interface Tagged {
   readonly done?: Deferred.Deferred<void>;
 }
 
-/**
- * Follows seats' hc events and applies them through `Inbox.seatEvent`. Every seat's events go through one queue and
- * one consumer fiber, so they are applied one at a time, in the order they arrived.
- */
-export class SeatFollower extends Context.Service<SeatFollower>()('rigs/daemon/SeatFollower', {
-  make: Effect.gen(function* () {
+const makeFollower = (wakingTimeout: Duration.Input) =>
+  Effect.gen(function* () {
     const inbox = yield* Inbox;
     const host = yield* TerminalHost;
     const queue = yield* Queue.unbounded<Tagged>();
     // Followers belong to the daemon, not to the request that started the seat.
     const scope = yield* Scope.Scope;
+    const timers = new Map<string, Fiber.Fiber<void>>();
+
+    /** Puts a seat that is still waking back to idle after the timeout, if its turn never started. */
+    const watchWaking = (seat: string) =>
+      Effect.gen(function* () {
+        const previous = timers.get(seat);
+        if (previous !== undefined) {
+          timers.delete(seat);
+          yield* Fiber.interrupt(previous);
+        }
+        const timer = yield* Effect.sleep(wakingTimeout).pipe(
+          Effect.andThen(inbox.wakingTimedOut(seat)),
+          Effect.asVoid,
+          Effect.catch((error) => Effect.logWarning(`waking timeout for ${seat} failed: ${String(error)}`)),
+          Effect.forkIn(scope),
+        );
+        timers.set(seat, timer);
+      });
+
+    /**
+     * Types the doorbell if hc says the seat is waiting for input, and starts the waking timeout. A host failure is
+     * logged: the mail is queued anyway.
+     */
+    const ring = (seat: string) =>
+      Effect.gen(function* () {
+        yield* watchWaking(seat);
+        const status = yield* host.status(seat);
+        if (status.live && status.status !== null && READY.has(status.status)) {
+          yield* host.send(seat, DOORBELL_LINE);
+        }
+      }).pipe(Effect.catch((error) => Effect.logWarning(`doorbell for ${seat} failed: ${error.message}`)));
 
     yield* Stream.fromQueue(queue).pipe(
       Stream.runForEach(({ seat, event, done }) =>
         inbox.seatEvent(seat, event).pipe(
-          Effect.asVoid,
+          Effect.flatMap((result) => (result.action?._tag === 'RingDoorbell' ? ring(seat) : Effect.void)),
           Effect.catch((error) => Effect.logWarning(`could not apply ${event._tag} to ${seat}: ${String(error)}`)),
           Effect.ensuring(done === undefined ? Effect.void : Deferred.succeed(done, undefined)),
         ),
@@ -50,8 +87,19 @@ export class SeatFollower extends Context.Service<SeatFollower>()('rigs/daemon/S
         yield* Deferred.await(done);
       });
 
-    return { follow, apply };
-  }),
+    return { follow, apply, ring };
+  });
+
+/**
+ * Follows seats' hc events and applies them through `Inbox.seatEvent`. Every seat's events go through one queue and
+ * one consumer fiber, so they are applied one at a time, in the order they arrived. A turn end that leaves mail
+ * waiting rings the doorbell, and every ring starts a timeout that puts the seat back to idle if no turn starts.
+ */
+export class SeatFollower extends Context.Service<SeatFollower>()('rigs/daemon/SeatFollower', {
+  make: makeFollower(DEFAULT_WAKING_TIMEOUT),
 }) {
-  static readonly layer = Layer.effect(SeatFollower, SeatFollower.make);
+  static readonly layer = Layer.effect(SeatFollower, makeFollower(DEFAULT_WAKING_TIMEOUT));
+  /** The follower with a chosen waking timeout. */
+  static readonly layerWith = (options: { readonly wakingTimeout: Duration.Input }) =>
+    Layer.effect(SeatFollower, makeFollower(options.wakingTimeout));
 }

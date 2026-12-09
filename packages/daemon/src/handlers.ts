@@ -1,34 +1,21 @@
 import { HttpApiBuilder } from 'effect/http-api';
 import { Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import type { SendRequest, StartSeatRequest } from '@rigs/api/schemas';
+import type { PostToolUseInput, SendRequest, StartSeatRequest, StopInput } from '@rigs/api/schemas';
 import { Inbox } from '@rigs/core';
 import type { MessageRow } from '@rigs/core';
 
-import { SeatFollower } from './events.ts';
+import { DOORBELL_LINE, SeatFollower } from './events.ts';
+
+export { DOORBELL_LINE };
 import { TerminalHost } from './host/index.ts';
-
-/** The only text the doorbell types. It never carries a message body. */
-export const DOORBELL_LINE = '[rig] You have new messages.';
-
-/** hc statuses that mean the seat is waiting for input. */
-const READY = new Set(['idle', 'done']);
-
-/** Types the doorbell if hc says the seat is waiting for input. A host failure is logged: the mail is queued anyway. */
-const ringDoorbell = (seat: string) =>
-  Effect.gen(function* () {
-    const host = yield* TerminalHost;
-    const status = yield* host.status(seat);
-    if (status.live && status.status !== null && READY.has(status.status)) {
-      yield* host.send(seat, DOORBELL_LINE);
-    }
-  }).pipe(Effect.catch((error) => Effect.logWarning(`doorbell for ${seat} failed: ${error.message}`)));
 
 export const sendMessage = Effect.fn('handlers.send')(function* (request: SendRequest) {
   const inbox = yield* Inbox;
+  const follower = yield* SeatFollower;
   const result = yield* inbox.send(request.to, request.from, request.body);
   if (result.action._tag === 'RingDoorbell') {
-    yield* ringDoorbell(request.to);
+    yield* follower.ring(request.to);
   }
   return { id: String(result.id), state: 'queued' as const };
 });
@@ -45,6 +32,28 @@ export const promptSubmit = Effect.fn('handlers.promptSubmit')(function* (seat: 
   return {
     hookSpecificOutput: { hookEventName: 'UserPromptSubmit' as const, additionalContext: formatMail(mail) },
   };
+});
+
+/** Mail for a busy seat, handed back to the PostToolUse hook as context. Never typed into the terminal. */
+export const postToolUse = Effect.fn('handlers.postToolUse')(function* (seat: string, input: PostToolUseInput) {
+  const inbox = yield* Inbox;
+  const mail = yield* inbox.takeMail(seat, { kind: 'PostToolUse', promptId: input.prompt_id });
+  if (mail.length === 0) {
+    return {};
+  }
+  return {
+    hookSpecificOutput: { hookEventName: 'PostToolUse' as const, additionalContext: formatMail(mail) },
+  };
+});
+
+/** Mail for a seat about to stop: blocks the stop with the mail as the reason, up to the cap per prompt. */
+export const stop = Effect.fn('handlers.stop')(function* (seat: string, input: StopInput) {
+  const inbox = yield* Inbox;
+  const mail = yield* inbox.takeMail(seat, { kind: 'Stop', promptId: input.prompt_id });
+  if (mail.length === 0) {
+    return {};
+  }
+  return { decision: 'block' as const, reason: formatMail(mail) };
 });
 
 /**
@@ -71,7 +80,10 @@ const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
   handlers.handle('send', ({ payload }) => sendMessage(payload).pipe(Effect.orDie)),
 );
 const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
-  handlers.handle('promptSubmit', ({ query }) => promptSubmit(query.seat).pipe(Effect.orDie)),
+  handlers
+    .handle('promptSubmit', ({ query }) => promptSubmit(query.seat).pipe(Effect.orDie))
+    .handle('postToolUse', ({ query, payload }) => postToolUse(query.seat, payload).pipe(Effect.orDie))
+    .handle('stop', ({ query, payload }) => stop(query.seat, payload).pipe(Effect.orDie)),
 );
 const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
   handlers.handle('start', ({ payload }) => startSeat(payload).pipe(Effect.orDie)),
