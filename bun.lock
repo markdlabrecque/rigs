@@ -21,6 +21,13 @@
         "effect": "4.2.1",
       },
     },
+    "packages/cli": {
+      "name": "@rigs/cli",
+      "dependencies": {
+        "@rigs/api": "workspace:*",
+        "effect": "4.2.1",
+      },
+    },
     "packages/core": {
       "name": "@rigs/core",
       "dependencies": {
@@ -32,6 +39,13 @@
       "name": "@rigs/daemon",
       "dependencies": {
         "@rigs/core": "workspace:*",
+        "effect": "4.2.1",
+      },
+    },
+    "packages/hooks": {
+      "name": "@rigs/hooks",
+      "dependencies": {
+        "@rigs/api": "workspace:*",
         "effect": "4.2.1",
       },
     },
@@ -133,9 +147,13 @@
 
     "@rigs/api": ["@rigs/api@workspace:packages/api"],
 
+    "@rigs/cli": ["@rigs/cli@workspace:packages/cli"],
+
     "@rigs/core": ["@rigs/core@workspace:packages/core"],
 
     "@rigs/daemon": ["@rigs/daemon@workspace:packages/daemon"],
+
+    "@rigs/hooks": ["@rigs/hooks@workspace:packages/hooks"],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.4.0", "", { "os": "android", "cpu": "arm" }, "sha512-XvouOmCwiV6erLhn4u3gtzT3RE/tXmtG+0HS4r7t1sbUmSLzK4ZUsi8/dexfb/jGEgmjdh+9vWjsOz6pjpHw0Q=="],
 
