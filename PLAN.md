@@ -285,6 +285,13 @@ It's built as real packages (`core`, `daemon`, `hooks`, `cli`), not throwaway sp
    hooks finish (no `done` while a `Stop` hook is extending the turn). Exit: the race test passes, both against
    SQLite with concurrent calls and end to end with two real seats.
 
+**End-to-end check for slice 1:** `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-wake.ts` from the repository
+root. It builds `rig` and `rig-hook`, starts a core (temporary `HC_SESSION`) and the daemon (temporary state folder),
+starts a seat in a trusted folder (`RIGS_E2E_TRUSTED_DIR`, default the repository), waits for `idle`, runs
+`rig send` and checks that the seat's reply carries a marker only the message body can produce. It also starts a
+seat in an untrusted folder and checks that it is reported `blocked`. It prints the Claude Code, hc and Bun versions,
+cleans up after itself, and is not run by `bun run check` or CI.
+
 Message claiming, closing and redelivery stay out of phase 1; they come with `rig inbox` in phase 3.
 
 **Spikes before the slices (2026-12-09; Claude Code 2.1.340, hc 0.1.22, Bun 1.4.3, Effect 4.2.1):**
