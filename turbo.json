@@ -1,6 +1,9 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "tasks": {
+    "//#format:check": {
+      "inputs": ["**/*.{ts,tsx,js,mjs,cjs,json,jsonc,yaml,yml}", ".oxfmtrc.json", "!**/node_modules/**", "!.turbo/**"]
+    },
     "//#lint": {
       "inputs": ["**/*.{ts,tsx,js,mjs,cjs,json}", "!**/node_modules/**", "!.turbo/**"]
     },

@@ -10,9 +10,10 @@ Terminal host: herdr-core, viewed with `hc attach`. Next is phase 1
 
 ## Checks
 
-TypeScript on Bun with Effect, in a Turborepo workspace (`packages/*`). Run `bun run check` before every commit: it
-runs oxlint (Cloudflare's preset, warnings as errors), `tsrs` type checking and Vitest. Don't weaken a rule or a
-compiler flag to get a change through; fix the code, or raise the rule with me.
+TypeScript on Bun with Effect, in a Turborepo workspace (`packages/*`). Run `bun run check` before every commit. It
+checks formatting with oxfmt (`bun run format` fixes it), lints with oxlint (Cloudflare's preset, warnings as
+errors), type checks with `tsrs` and runs Vitest under Bun. Don't weaken a rule or a compiler flag to get a change
+through: fix the code, or raise the rule with me.
 
 ## Reference
 

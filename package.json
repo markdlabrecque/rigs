@@ -1,11 +1,14 @@
 {
   "name": "rigs",
   "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "type": "module",
-  "packageManager": "bun@1.4.3",
-  "workspaces": ["packages/*"],
   "scripts": {
-    "check": "turbo run //#lint typecheck test",
+    "check": "turbo run //#format:check //#lint typecheck test",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test"
@@ -14,9 +17,11 @@
     "@cloudflare/oxlint-config": "0.2.0",
     "@effect/vitest": "4.2.1",
     "@types/bun": "1.4.5",
+    "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "tsrs": "7.1.0-rc.2",
     "turbo": "2.11.14",
     "vitest": "5.1.2"
-  }
+  },
+  "packageManager": "bun@1.4.3"
 }

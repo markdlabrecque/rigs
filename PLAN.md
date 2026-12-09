@@ -310,7 +310,9 @@ OpenRig is at <https://github.com/mvschwarz/openrig>; paths below are relative t
   - Turborepo over Bun workspaces, with packages under `packages/`.
   - Type checking with `tsrs` (the Rust port of the TypeScript 7 compiler) in strict mode.
   - oxlint with `@cloudflare/oxlint-config`, warnings as errors.
-  - Vitest with `@effect/vitest`.
+  - Vitest with `@effect/vitest`, run under Bun (`bun --bun vitest run`) so tests can use Bun-only APIs such as
+    `bun:sqlite`.
+  - oxfmt for formatting code and config (single quotes, 120 columns). Markdown is formatted by hand.
   - Effect Schema validates everything that crosses a boundary (hook input, socket messages, database rows).
   - Hooks and `rig` ship as `bun build --compile` binaries, so nothing depends on `PATH` inside a seat.
 - Claude Code only, interactive by default.

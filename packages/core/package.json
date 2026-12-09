@@ -7,7 +7,7 @@
   },
   "scripts": {
     "typecheck": "tsrs --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "bun --bun vitest run"
   },
   "dependencies": {
     "effect": "4.2.1"
