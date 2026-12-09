@@ -246,7 +246,6 @@ const blockedCase = async () => {
 const escCase = async () => {
   const seat = 'a';
   await h.until('seat a to settle', 120_000, async () => ((await quiet([seat])) ? true : undefined));
-  const before = countOf(await h.readPane(seat), DOORBELL);
   await prompt(seat, 'Run the Bash command `sleep 30`, then reply with the single word done.');
   await h.until('seat a to start sleep 30', 120_000, async () =>
     (await h.seatStatus(seat)) === 'working' && (await h.readPane(seat)).includes('sleep 30') ? true : undefined,
@@ -268,7 +267,9 @@ const escCase = async () => {
   const viaPrompt = hookCalls().some(
     (call) => call.seat === seat && call.mode === 'prompt-submit' && call.got === 'mail' && call.start >= escAt,
   );
-  h.check(viaPrompt && countOf(await h.readPane(seat), DOORBELL) > before, 'esc: it came by the doorbell');
+  // Only the doorbell submits a prompt after Esc. Don't compare doorbell counts on the screen: after many rounds
+  // the pane is full and an old doorbell line scrolls off as the new one appears.
+  h.check(viaPrompt && (await h.readPane(seat)).includes(DOORBELL), 'esc: it came by the doorbell');
 };
 
 interface StatusEvent {

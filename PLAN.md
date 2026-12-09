@@ -306,18 +306,18 @@ logs each call's start, end and whether it carried mail. It checks:
 - **Done after Stop:** seat `stopcheck` has a Stop hook that waits 5 s and blocks once on its own. The script
   follows hc's status events and compares their times with the hook log.
 
-Result (2026-12-09; Claude Code 2.1.341, hc 0.1.22, Bun 1.4.3):
+Result (2026-12-09; Claude Code 2.1.341, hc 0.1.22, Bun 1.4.3), all four pass:
 
-- Race: N = 20 rounds, 100 messages, 0 lost, 339 s. Hook calls that carried mail: `PostToolUse` 65,
-  `UserPromptSubmit` after a doorbell 28, `Stop` 2.
+- Race: N = 20 rounds, 100 messages, 0 lost, 341 s. Hook calls that carried mail: `PostToolUse` 61,
+  `UserPromptSubmit` after a doorbell 31, `Stop` 2.
 - Blocked: passes.
 - Done after Stop: hc reports `done` only after `Stop` hooks finish. The two `Stop` calls ran 0–5.0 s and
-  5.5–10.5 s after the first began; hc's statuses were `working` before them and one `done` 9 ms after the last
-  ended, with no `done` in between. Same result in four runs.
-- **Esc: fails.** After Esc, hc goes `working` → `idle` with no `done`. The daemon's `toSeatEvent` ignores `idle`,
-  so the seat stays `busy` and the message stays queued (it waited 90 s). Treating `idle` as a turn end in
-  `toSeatEvent` made all four cases pass in a one-round run, but it is a change to the daemon, open for a
-  decision.
+  5.5–10.5 s after the first began; hc's statuses were `working` before them and one `done` 17 ms after the last
+  ended, with no `done` in between. Same result in five runs.
+- Esc: passes; the message came by the doorbell about 1 s after Esc. After Esc, hc goes `working` → `idle` with
+  no `done`, so `toSeatEvent` maps `idle` to a turn end as well as `done`. The usual `done`, `idle` after a normal
+  turn still ends it once: repeats of the same event are dropped, and a turn end on a `waking` seat changes
+  nothing. (The first run, with only `done` mapped, left the seat `busy` and the message queued for 90 s.)
 
 Message claiming, closing and redelivery stay out of phase 1; they come with `rig inbox` in phase 3.
 
