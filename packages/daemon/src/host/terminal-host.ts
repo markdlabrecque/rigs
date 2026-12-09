@@ -1,0 +1,39 @@
+import { Context, Data } from 'effect';
+import type { Effect, Stream } from 'effect';
+import type { SeatEvent } from '@rigs/core';
+
+/** A terminal host call failed: the socket, the host's own error, or a reply that did not decode. */
+export class HostError extends Data.TaggedError('HostError')<{
+  readonly message: string;
+  /** hc's stable `data.kind` (`not_found`, `blocked`, ...), when the host sent one. */
+  readonly kind?: string;
+}> {}
+
+export interface LaunchOptions {
+  readonly seat: string;
+  readonly cwd: string;
+}
+
+export interface SeatStatus {
+  /** False once the program has ended. */
+  readonly live: boolean;
+  /** The host's turn counter. */
+  readonly turn: number;
+  /** The program's own word (`idle`, `working`, `done`, `blocked`), if it ever said. */
+  readonly status: string | null;
+  readonly pid: number | null;
+}
+
+/** Where seats run. hc is the first implementation; the Herdr fallback must supply the same events. */
+export interface TerminalHostShape {
+  /** Starts the seat's claude in a new terminal, labelled so `events` can find it. */
+  readonly launch: (options: LaunchOptions) => Effect.Effect<void, HostError>;
+  /** Types one line into the seat. Never conditional: the host refuses a blocked seat itself. */
+  readonly send: (seat: string, text: string) => Effect.Effect<void, HostError>;
+  readonly status: (seat: string) => Effect.Effect<SeatStatus, HostError>;
+  /** Turn and finish events for the seat with this label, in order, without duplicates. */
+  readonly events: (seat: string) => Stream.Stream<SeatEvent, HostError>;
+  readonly kill: (seat: string) => Effect.Effect<void, HostError>;
+}
+
+export class TerminalHost extends Context.Service<TerminalHost, TerminalHostShape>()('rigs/daemon/host/TerminalHost') {}

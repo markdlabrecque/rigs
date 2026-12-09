@@ -1,0 +1,162 @@
+import { Effect, Layer, Result, Schema, Stream } from 'effect';
+import { Blocked, Finished, TurnEnded, TurnStarted } from '@rigs/core';
+import type { SeatEvent } from '@rigs/core';
+
+import { buildLaunchArgv } from './launch.ts';
+import { connect } from './hc-rpc.ts';
+import type { HcConnection } from './hc-rpc.ts';
+import { HostError, TerminalHost } from './terminal-host.ts';
+import type { SeatStatus } from './terminal-host.ts';
+
+/** Every seat's terminal carries this label, set to the seat name, so a subscription can find it. */
+export const SEAT_LABEL = 'rigs-seat';
+
+/** `$XDG_RUNTIME_DIR/herdr-core/<HC_SESSION>.sock`. */
+export const hcSocketPath = (env: Readonly<Record<string, string | undefined>>): string => {
+  const runtime = env['XDG_RUNTIME_DIR'] ?? `/run/user/${process.getuid?.() ?? 0}`;
+  return `${runtime}/herdr-core/${env['HC_SESSION'] ?? 'default'}.sock`;
+};
+
+const HcEvent = Schema.Struct({
+  type: Schema.String,
+  data: Schema.optional(Schema.Unknown),
+});
+
+const StatusData = Schema.Struct({
+  status: Schema.optional(Schema.NullOr(Schema.Struct({ state: Schema.String }))),
+});
+
+const TerminalFacts = Schema.Struct({
+  state: Schema.String,
+  turn: Schema.optional(Schema.Number),
+  pid: Schema.optional(Schema.NullOr(Schema.Number)),
+  status: Schema.optional(Schema.NullOr(Schema.Struct({ state: Schema.String }))),
+});
+
+const decodeEvent = Schema.decodeUnknownOption(HcEvent);
+const decodeStatusData = Schema.decodeUnknownOption(StatusData);
+
+/**
+ * Maps one hc event to what the inbox cares about. `working` starts a turn, `done` ends it, `blocked` is a
+ * prompt, `finished` is the process ending. `idle`, `error`, `turn` and the rest carry no news: the turn counter
+ * moves with `done`, so reading `turn` too would end each turn twice.
+ */
+export const toSeatEvent = (params: unknown): SeatEvent | undefined => {
+  const event = decodeEvent(params);
+  if (event._tag === 'None') {
+    return undefined;
+  }
+  const { type, data } = event.value;
+  if (type === 'finished') {
+    return Finished.make({});
+  }
+  if (type !== 'status') {
+    return undefined;
+  }
+  const status = decodeStatusData(data);
+  if (status._tag === 'None') {
+    return undefined;
+  }
+  const state = status.value.status?.state;
+  if (state === 'working') {
+    return TurnStarted.make({});
+  }
+  if (state === 'done') {
+    return TurnEnded.make({});
+  }
+  if (state === 'blocked') {
+    return Blocked.make({});
+  }
+  return undefined;
+};
+
+/** Drops an event that repeats the one before it (a second `done`, a second `finished`). */
+const withoutRepeats = (events: Stream.Stream<SeatEvent, HostError>): Stream.Stream<SeatEvent, HostError> =>
+  Stream.unwrap(
+    Effect.sync(() => {
+      let last: SeatEvent['_tag'] | undefined;
+      return events.pipe(
+        Stream.filter((event) => {
+          if (event._tag === last) {
+            return false;
+          }
+          last = event._tag;
+          return true;
+        }),
+      );
+    }),
+  );
+
+export interface HcOptions {
+  readonly socketPath: string;
+  /** The rigs hook settings file, passed to claude as `--settings`. */
+  readonly settingsFile: string;
+  /** The environment the seat would inherit; its CLAUDE* variables are removed. */
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+const hello = (connection: HcConnection) => connection.call('hello', { generation: 1 });
+
+const decodeFacts = (value: unknown) =>
+  Schema.decodeUnknownEffect(TerminalFacts)(value).pipe(
+    Effect.mapError((error) => new HostError({ message: `unexpected terminal.get reply: ${error.message}` })),
+  );
+
+export const makeHcHost = (options: HcOptions) =>
+  Effect.gen(function* () {
+    const main = yield* connect(options.socketPath);
+    yield* hello(main);
+
+    const launch: TerminalHost['Service']['launch'] = (launchOptions) =>
+      main
+        .call('terminal.run', {
+          argv: buildLaunchArgv({ seat: launchOptions.seat, settingsFile: options.settingsFile, env: options.env }),
+          cwd: launchOptions.cwd,
+          name: launchOptions.seat,
+          labels: { [SEAT_LABEL]: launchOptions.seat },
+          no_parent: true,
+          no_notify: true,
+        })
+        .pipe(Effect.asVoid);
+
+    const send: TerminalHost['Service']['send'] = (seat, text) =>
+      main.call('terminal.send', { terminal: seat, text }).pipe(Effect.asVoid);
+
+    const status: TerminalHost['Service']['status'] = (seat) =>
+      main.call('terminal.get', { terminal: seat }).pipe(
+        Effect.flatMap(decodeFacts),
+        Effect.map((facts): SeatStatus => ({
+          live: facts.state === 'live',
+          turn: facts.turn ?? 0,
+          status: facts.status?.state ?? null,
+          pid: facts.pid ?? null,
+        })),
+      );
+
+    const kill: TerminalHost['Service']['kill'] = (seat) =>
+      main.call('terminal.kill', { terminal: seat }).pipe(Effect.asVoid);
+
+    // A terminal filter needs an existing terminal, so filter on the label set at launch. Events flood a
+    // connection, so each subscription gets its own.
+    const events: TerminalHost['Service']['events'] = (seat) =>
+      withoutRepeats(
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const connection = yield* connect(options.socketPath);
+            yield* hello(connection);
+            yield* connection.call('events.subscribe', { labels: { [SEAT_LABEL]: seat } });
+            return connection.notifications.pipe(
+              Stream.filter((note) => note.method === 'event'),
+              Stream.filterMap((note) => {
+                const event = toSeatEvent(note.params);
+                return event === undefined ? Result.fail(note) : Result.succeed(event);
+              }),
+            );
+          }),
+        ),
+      );
+
+    return TerminalHost.of({ launch, send, status, events, kill });
+  });
+
+export const HcTerminalHost = (options: HcOptions) => Layer.effect(TerminalHost, makeHcHost(options));
