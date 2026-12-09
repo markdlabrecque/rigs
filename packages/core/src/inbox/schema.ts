@@ -48,7 +48,19 @@ const createInbox = Effect.gen(function* () {
   yield* sql`CREATE INDEX messages_by_seat_state ON messages (seat, state, id)`;
 });
 
+const createStopBlocks = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TABLE stop_blocks (
+      seat TEXT NOT NULL REFERENCES seats (name),
+      prompt_id TEXT NOT NULL,
+      blocks INTEGER NOT NULL,
+      PRIMARY KEY (seat, prompt_id)
+    )
+  `;
+});
+
 /** Runs the inbox migrations; provide it above `Inbox.layer` so startup leaves a migrated database. */
 export const InboxMigrations = SqliteMigrator.layer({
-  loader: SqliteMigrator.fromRecord({ '0001_create_inbox': createInbox }),
+  loader: SqliteMigrator.fromRecord({ '0001_create_inbox': createInbox, '0002_create_stop_blocks': createStopBlocks }),
 });
