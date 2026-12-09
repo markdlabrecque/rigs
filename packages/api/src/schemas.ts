@@ -38,27 +38,25 @@ export const HookInput = Schema.Union([UserPromptSubmitInput, PostToolUseInput, 
 export type HookInput = typeof HookInput.Type;
 
 /** Reply for `UserPromptSubmit`: context added to the agent's turn, or an empty object to add nothing. */
-export const UserPromptSubmitReply = Schema.Union([
-  Schema.Struct({
-    hookSpecificOutput: Schema.Struct({
+export const UserPromptSubmitReply = Schema.Struct({
+  hookSpecificOutput: Schema.optionalKey(
+    Schema.Struct({
       hookEventName: Schema.Literal('UserPromptSubmit'),
       additionalContext: Schema.String,
     }),
-  }),
-  Schema.Struct({}),
-]);
+  ),
+});
 export type UserPromptSubmitReply = typeof UserPromptSubmitReply.Type;
 
 /** Reply for `PostToolUse`: context added to the agent's turn, or an empty object to add nothing. */
-export const PostToolUseReply = Schema.Union([
-  Schema.Struct({
-    hookSpecificOutput: Schema.Struct({
+export const PostToolUseReply = Schema.Struct({
+  hookSpecificOutput: Schema.optionalKey(
+    Schema.Struct({
       hookEventName: Schema.Literal('PostToolUse'),
       additionalContext: Schema.String,
     }),
-  }),
-  Schema.Struct({}),
-]);
+  ),
+});
 export type PostToolUseReply = typeof PostToolUseReply.Type;
 
 /** Reply for `Stop`: block to continue the turn with `reason`, or an empty object to let it end. */
