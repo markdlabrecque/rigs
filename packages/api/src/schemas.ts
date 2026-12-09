@@ -37,14 +37,29 @@ export type StopInput = typeof StopInput.Type;
 export const HookInput = Schema.Union([UserPromptSubmitInput, PostToolUseInput, StopInput]);
 export type HookInput = typeof HookInput.Type;
 
-/** Reply for `UserPromptSubmit` and `PostToolUse`: context added to the agent's turn. */
-export const HookContextReply = Schema.Struct({
-  hookSpecificOutput: Schema.Struct({
-    hookEventName: Schema.Literals(['UserPromptSubmit', 'PostToolUse']),
-    additionalContext: Schema.String,
+/** Reply for `UserPromptSubmit`: context added to the agent's turn, or an empty object to add nothing. */
+export const UserPromptSubmitReply = Schema.Union([
+  Schema.Struct({
+    hookSpecificOutput: Schema.Struct({
+      hookEventName: Schema.Literal('UserPromptSubmit'),
+      additionalContext: Schema.String,
+    }),
   }),
-});
-export type HookContextReply = typeof HookContextReply.Type;
+  Schema.Struct({}),
+]);
+export type UserPromptSubmitReply = typeof UserPromptSubmitReply.Type;
+
+/** Reply for `PostToolUse`: context added to the agent's turn, or an empty object to add nothing. */
+export const PostToolUseReply = Schema.Union([
+  Schema.Struct({
+    hookSpecificOutput: Schema.Struct({
+      hookEventName: Schema.Literal('PostToolUse'),
+      additionalContext: Schema.String,
+    }),
+  }),
+  Schema.Struct({}),
+]);
+export type PostToolUseReply = typeof PostToolUseReply.Type;
 
 /** Reply for `Stop`: block to continue the turn with `reason`, or an empty object to let it end. */
 export const StopReply = Schema.Union([
@@ -52,10 +67,6 @@ export const StopReply = Schema.Union([
   Schema.Struct({}),
 ]);
 export type StopReply = typeof StopReply.Type;
-
-/** A reply to any hook; an empty object means "nothing to add". */
-export const HookReply = Schema.Union([HookContextReply, StopReply]);
-export type HookReply = typeof HookReply.Type;
 
 export const SendRequest = Schema.Struct({
   from: Schema.String,
