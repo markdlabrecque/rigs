@@ -1,4 +1,12 @@
-import { resolveSocketPath, UserPromptSubmitInput, UserPromptSubmitReply } from '@rigs/api/schemas';
+import {
+  PostToolUseInput,
+  PostToolUseReply,
+  resolveSocketPath,
+  StopInput,
+  StopReply,
+  UserPromptSubmitInput,
+  UserPromptSubmitReply,
+} from '@rigs/api/schemas';
 import { Schema } from 'effect';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -23,16 +31,26 @@ const decodeJsonWith = <S extends Schema.Codec<unknown, unknown>>(schema: S, tex
   }
 };
 
-const promptSubmit = async (stdin: string, env: Env): Promise<string> => {
+/** Posts the hook input to the daemon for `path` and prints the validated reply. */
+const forward = async (
+  options: {
+    readonly path: string;
+    readonly input: Schema.Codec<unknown, unknown>;
+    readonly reply: Schema.Codec<unknown, unknown>;
+    readonly name: string;
+  },
+  stdin: string,
+  env: Env,
+): Promise<string> => {
   const seat = env['RIGS_SEAT'];
   if (seat === undefined || seat === '') {
     throw new HookError('rig-hook: RIGS_SEAT is not set');
   }
-  const input = decodeJsonWith(UserPromptSubmitInput, stdin, 'UserPromptSubmit input');
+  const input = decodeJsonWith(options.input, stdin, `${options.name} input`);
   const socket = resolveSocketPath(env);
   let response: Response;
   try {
-    response = await fetch(`http://rigs/hooks/prompt-submit?seat=${encodeURIComponent(seat)}`, {
+    response = await fetch(`http://rigs${options.path}?seat=${encodeURIComponent(seat)}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(input),
@@ -45,16 +63,32 @@ const promptSubmit = async (stdin: string, env: Env): Promise<string> => {
   if (!response.ok) {
     throw new HookError(`rig-hook: daemon replied ${response.status}: ${text}`);
   }
-  return JSON.stringify(decodeJsonWith(UserPromptSubmitReply, text, 'daemon reply'));
+  return JSON.stringify(decodeJsonWith(options.reply, text, 'daemon reply'));
 };
+
+const MODES = {
+  'prompt-submit': {
+    path: '/hooks/prompt-submit',
+    input: UserPromptSubmitInput,
+    reply: UserPromptSubmitReply,
+    name: 'UserPromptSubmit',
+  },
+  'post-tool-use': {
+    path: '/hooks/post-tool-use',
+    input: PostToolUseInput,
+    reply: PostToolUseReply,
+    name: 'PostToolUse',
+  },
+  stop: { path: '/hooks/stop', input: StopInput, reply: StopReply, name: 'Stop' },
+} as const;
 
 const run = async (argv: ReadonlyArray<string>, env: Env): Promise<string> => {
   const event = argv[0];
-  if (event === 'prompt-submit') {
-    return promptSubmit(await Bun.stdin.text(), env);
+  if (event === 'prompt-submit' || event === 'post-tool-use' || event === 'stop') {
+    return forward(MODES[event], await Bun.stdin.text(), env);
   }
   throw new HookError(
-    `rig-hook: unknown event ${event === undefined ? '(none)' : `"${event}"`}; expected prompt-submit`,
+    `rig-hook: unknown event ${event === undefined ? '(none)' : `"${event}"`}; expected prompt-submit, post-tool-use or stop`,
   );
 };
 

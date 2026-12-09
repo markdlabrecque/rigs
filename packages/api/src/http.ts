@@ -6,6 +6,10 @@ import {
   SendResponse,
   StartSeatRequest,
   StartSeatResponse,
+  PostToolUseInput,
+  PostToolUseReply,
+  StopInput,
+  StopReply,
   UserPromptSubmitInput,
   UserPromptSubmitReply,
 } from './schemas.ts';
@@ -19,6 +23,16 @@ export const HooksGroup = HttpApiGroup.make('hooks').add(
     query: { seat: Schema.String },
     payload: UserPromptSubmitInput,
     success: UserPromptSubmitReply,
+  }),
+  HttpApiEndpoint.post('postToolUse', '/hooks/post-tool-use', {
+    query: { seat: Schema.String },
+    payload: PostToolUseInput,
+    success: PostToolUseReply,
+  }),
+  HttpApiEndpoint.post('stop', '/hooks/stop', {
+    query: { seat: Schema.String },
+    payload: StopInput,
+    success: StopReply,
   }),
 );
 

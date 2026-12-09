@@ -1,6 +1,7 @@
 import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { describe, expect, it } from '@effect/vitest';
 import { Context, Effect, Layer, Stream } from 'effect';
+import { TestClock } from 'effect/testing';
 import { BunHttpServer } from '@effect/platform-bun';
 import { HttpRouter } from 'effect/http';
 import { HttpApiBuilder } from 'effect/http-api';
@@ -9,10 +10,22 @@ import { Inbox, InboxMigrations } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
 import { SeatFollower } from './events.ts';
-import { DOORBELL_LINE, HandlersLive, promptSubmit, sendMessage, startSeat } from './handlers.ts';
+import { DOORBELL_LINE, HandlersLive, postToolUse, promptSubmit, sendMessage, startSeat, stop } from './handlers.ts';
 import { TerminalHost } from './host/index.ts';
 import type { HostError, SeatStatus } from './host/index.ts';
 import { hookSettings } from './settings.ts';
+
+const toolInput = {
+  session_id: 's',
+  transcript_path: '/t',
+  cwd: '/w',
+  prompt_id: 'p1',
+  hook_event_name: 'PostToolUse' as const,
+  tool_name: 'Bash',
+  tool_input: {},
+  tool_response: {},
+};
+const stopInput = { ...toolInput, hook_event_name: 'Stop' as const, stop_hook_active: false };
 
 const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], stream?: Stream.Stream<SeatEvent>) => {
   const sent: Array<string> = [];
@@ -135,11 +148,91 @@ describe('handlers', () => {
   });
 });
 
+describe('turn-end delivery', () => {
+  it.effect('mail to a busy seat comes back through postToolUse and stop, never typed', () => {
+    const fake = makeFake('working');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a');
+      yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
+      yield* sendMessage({ from: 'b', to: 'a', body: 'one' });
+      expect(JSON.stringify(yield* postToolUse('a', toolInput))).toContain('one');
+      yield* sendMessage({ from: 'b', to: 'a', body: 'two' });
+      const reply = yield* stop('a', stopInput);
+      expect(reply.decision).toBe('block');
+      expect(reply.reason).toContain('two');
+      expect(yield* stop('a', stopInput)).toEqual({});
+      expect(fake.sent).toEqual([]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('stop blocks only up to the cap for one prompt', () => {
+    const fake = makeFake('working');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a');
+      yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
+      let blocks = 0;
+      for (let i = 0; i < 6; i += 1) {
+        yield* sendMessage({ from: 'b', to: 'a', body: `m${i}` });
+        if ((yield* stop('a', stopInput)).decision === 'block') {
+          blocks += 1;
+        }
+      }
+      expect(blocks).toBe(3);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('a turn end with mail waiting rings once', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const follower = yield* SeatFollower;
+      yield* inbox.registerSeat('a');
+      yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
+      yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      yield* follower.apply('a', { _tag: 'TurnEnded' });
+      yield* follower.apply('a', { _tag: 'TurnEnded' });
+      expect(fake.sent).toEqual([DOORBELL_LINE]);
+      expect(yield* inbox.seatState('a')).toBe('waking');
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('never rings a blocked seat', () => {
+    const fake = makeFake('blocked');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const follower = yield* SeatFollower;
+      yield* inbox.registerSeat('a');
+      yield* follower.apply('a', { _tag: 'Blocked' });
+      yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      yield* follower.apply('a', { _tag: 'TurnEnded' });
+      expect(fake.sent).toEqual([]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('a waking seat whose turn never starts goes idle after the timeout', () => {
+    const fake = makeFake('working');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a');
+      yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      expect(yield* inbox.seatState('a')).toBe('waking');
+      yield* TestClock.adjust('29 seconds');
+      expect(yield* inbox.seatState('a')).toBe('waking');
+      yield* TestClock.adjust('2 seconds');
+      expect(yield* inbox.seatState('a')).toBe('idle');
+    }).pipe(Effect.provide(fake.layer));
+  });
+});
+
 describe('hookSettings', () => {
   it('runs rig-hook for UserPromptSubmit with the socket', () => {
     const settings = hookSettings({ hookBinary: 'rig-hook', socket: '/run/rigs.sock' });
     expect(settings.hooks.UserPromptSubmit[0]?.hooks[0]?.command).toBe(
       "RIGS_SOCKET='/run/rigs.sock' 'rig-hook' prompt-submit",
     );
+    expect(settings.hooks.PostToolUse[0]?.hooks[0]?.command).toMatch(/ post-tool-use$/);
+    expect(settings.hooks.Stop[0]?.hooks[0]?.command).toMatch(/ stop$/);
   });
 });

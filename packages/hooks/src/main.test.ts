@@ -93,6 +93,44 @@ describe('rig-hook', () => {
     }
   });
 
+  it('forwards post-tool-use and stop and prints the daemon reply', async () => {
+    const base = { session_id: 's', transcript_path: '/t', cwd: '/w', prompt_id: 'p1' };
+    const inputs = {
+      'post-tool-use': {
+        ...base,
+        hook_event_name: 'PostToolUse',
+        tool_name: 'Bash',
+        tool_input: {},
+        tool_response: {},
+      },
+      stop: { ...base, hook_event_name: 'Stop', stop_hook_active: false },
+    };
+    const replies = {
+      'post-tool-use': { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'mail' } },
+      stop: { decision: 'block', reason: 'mail' },
+    };
+    const paths: Array<string> = [];
+    const socket = join(dir, 'fake2.sock');
+    const server = Bun.serve({
+      unix: socket,
+      fetch: (request) => {
+        const url = new URL(request.url);
+        paths.push(url.pathname + url.search);
+        return Response.json(url.pathname === '/hooks/stop' ? replies.stop : replies['post-tool-use']);
+      },
+    });
+    try {
+      for (const mode of ['post-tool-use', 'stop'] as const) {
+        const result = await runHook([mode], JSON.stringify(inputs[mode]), { RIGS_SEAT: 'a', RIGS_SOCKET: socket });
+        expect(result.stderr).toBe('');
+        expect(JSON.parse(result.stdout)).toEqual(replies[mode]);
+      }
+      expect(paths).toEqual(['/hooks/post-tool-use?seat=a', '/hooks/stop?seat=a']);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   it('bundles without effect/http or effect/http-api', async () => {
     const built = await Bun.build({ entrypoints: [main], target: 'bun' });
     expect(built.success).toBe(true);

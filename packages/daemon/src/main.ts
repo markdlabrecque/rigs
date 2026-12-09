@@ -10,7 +10,7 @@ import { RigsApi } from '@rigs/api/http';
 import { resolveSocketPath } from '@rigs/api/schemas';
 import { Inbox, InboxMigrations } from '@rigs/core';
 
-import { SeatFollower } from './events.ts';
+import { DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
 import { HandlersLive } from './handlers.ts';
 import { HcTerminalHost, hcSocketPath } from './host/index.ts';
 import { writeHookSettings } from './settings.ts';
@@ -29,7 +29,10 @@ rmSync(socket, { force: true });
 const Database = InboxMigrations.pipe(Layer.provideMerge(SqliteClient.layer({ filename: join(stateDir, 'rigs.db') })));
 const InboxLive = Inbox.layer.pipe(Layer.provideMerge(Database));
 const HostLive = HcTerminalHost({ socketPath: hcSocketPath(hcEnv), settingsFile, env: hcEnv });
-const FollowerLive = SeatFollower.layer.pipe(Layer.provideMerge(Layer.mergeAll(InboxLive, HostLive)));
+const wakingMs = Number(env['RIGS_WAKING_TIMEOUT_MS']);
+const FollowerLive = SeatFollower.layerWith({
+  wakingTimeout: Number.isFinite(wakingMs) && wakingMs > 0 ? wakingMs : DEFAULT_WAKING_TIMEOUT,
+}).pipe(Layer.provideMerge(Layer.mergeAll(InboxLive, HostLive)));
 
 const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
 
