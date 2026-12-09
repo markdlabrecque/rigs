@@ -29,6 +29,20 @@ const nextState = (event: SeatEvent): SeatState => {
   }
 };
 
+/** Most times Stop may block one prompt's turn to hand over mail. */
+export const STOP_BLOCK_CAP = 3;
+
+export interface TakeMailRequest {
+  readonly kind: 'PostToolUse' | 'Stop';
+  readonly promptId: string;
+}
+
+export interface SeatEventResult {
+  readonly state: SeatState;
+  /** `RingDoorbell` when a turn end left mail waiting and the seat is now waking; otherwise undefined. */
+  readonly action: ArrivalAction | undefined;
+}
+
 export interface SendResult {
   readonly id: number;
   readonly action: ArrivalAction;
@@ -97,9 +111,9 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     });
 
     /**
-     * Applies an hc event to a seat. Repeating an event changes nothing. A turn end while the seat is waking repeats
-     * the turn end that preceded the ring and leaves the seat waking (a waking seat that never starts its turn is
-     * handled by the waking timeout in phase 1's second slice, not here). Returns the seat's new state.
+     * Applies an hc event to a seat. Repeating an event changes nothing. A turn end with mail waiting sets the seat
+     * waking and returns `RingDoorbell`; a turn end while the seat is already waking repeats the one that preceded
+     * the ring, so it leaves the seat waking and rings nothing.
      */
     const seatEvent = Effect.fn('Inbox.seatEvent')(function* (seat: string, event: SeatEvent) {
       const now = yield* Clock.currentTimeMillis;
@@ -108,14 +122,78 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
         if (row._tag === 'None') {
           return yield* new SeatNotFound({ seat });
         }
-        if (event._tag === 'TurnEnded' && row.value.state === 'waking') {
-          return row.value.state;
+        if (event._tag === 'TurnEnded') {
+          if (row.value.state === 'waking') {
+            const waking: SeatEventResult = { state: 'waking', action: undefined };
+            return waking;
+          }
+          if (row.value.state !== 'dead') {
+            const mail = yield* queuedFor(seat);
+            if (mail.length > 0) {
+              yield* setState(seat, 'waking', now);
+              const rung: SeatEventResult = {
+                state: 'waking',
+                action: { _tag: 'RingDoorbell', nextSeatState: 'waking' },
+              };
+              return rung;
+            }
+          }
         }
         const next = nextState(event);
         if (row.value.state !== next) {
           yield* setState(seat, next, now);
         }
-        return next;
+        const result: SeatEventResult = { state: next, action: undefined };
+        return result;
+      }).pipe(sql.withTransaction);
+    });
+
+    /** Moves a seat that is still waking back to idle. Returns whether it did. */
+    const wakingTimedOut = Effect.fn('Inbox.wakingTimedOut')(function* (seat: string) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* Effect.gen(function* () {
+        const row = yield* findSeat(seat);
+        if (row._tag === 'None') {
+          return yield* new SeatNotFound({ seat });
+        }
+        if (row.value.state !== 'waking') {
+          return false;
+        }
+        yield* setState(seat, 'idle', now);
+        return true;
+      }).pipe(sql.withTransaction);
+    });
+
+    /**
+     * Hands over queued mail for a PostToolUse or Stop hook and marks it delivered. Never changes the seat's state.
+     * Stop refuses (returns nothing, leaves the mail queued) once it has blocked STOP_BLOCK_CAP times for the same
+     * prompt; the turn end then rings the doorbell for what is left.
+     */
+    const takeMail = Effect.fn('Inbox.takeMail')(function* (seat: string, request: TakeMailRequest) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* Effect.gen(function* () {
+        const mail = yield* queuedFor(seat);
+        if (mail.length === 0) {
+          return [];
+        }
+        if (request.kind === 'Stop') {
+          const counted = yield* sql<{ blocks: number }>`
+            SELECT blocks FROM stop_blocks WHERE seat = ${seat} AND prompt_id = ${request.promptId}
+          `;
+          const blocks = counted[0]?.blocks ?? 0;
+          if (blocks >= STOP_BLOCK_CAP) {
+            return [];
+          }
+          yield* sql`
+            INSERT INTO stop_blocks (seat, prompt_id, blocks) VALUES (${seat}, ${request.promptId}, 1)
+            ON CONFLICT (seat, prompt_id) DO UPDATE SET blocks = blocks + 1
+          `;
+        }
+        yield* sql`
+          UPDATE messages SET state = 'delivered', delivered_at = ${now}
+          WHERE seat = ${seat} AND state = 'queued'
+        `;
+        return mail.map((m) => ({ ...m, state: 'delivered' as const, delivered_at: now }));
       }).pipe(sql.withTransaction);
     });
 
@@ -138,7 +216,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return row._tag === 'None' ? undefined : row.value.state;
     });
 
-    return { registerSeat, send, seatEvent, promptSubmitted, seatState };
+    return { registerSeat, send, seatEvent, wakingTimedOut, takeMail, promptSubmitted, seatState };
   }),
 }) {
   static readonly layer = Layer.effect(Inbox, Inbox.make);
