@@ -1,0 +1,54 @@
+import { Effect } from 'effect';
+import { SqlClient } from 'effect/sql';
+import { SqliteMigrator } from '@effect/sql-sqlite-bun';
+
+import { MessageState, SeatState } from '../seat.ts';
+import { Schema } from 'effect';
+
+/** A row of the `seats` table. `updated_at` is epoch milliseconds. */
+export const SeatRow = Schema.Struct({
+  name: Schema.String,
+  state: SeatState,
+  updated_at: Schema.Number,
+});
+export type SeatRow = typeof SeatRow.Type;
+
+/** A row of the `messages` table. `delivered_at` is epoch milliseconds, null until delivered. */
+export const MessageRow = Schema.Struct({
+  id: Schema.Number,
+  seat: Schema.String,
+  sender: Schema.String,
+  body: Schema.String,
+  state: MessageState,
+  created_at: Schema.Number,
+  delivered_at: Schema.NullOr(Schema.Number),
+});
+export type MessageRow = typeof MessageRow.Type;
+
+const createInbox = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TABLE seats (
+      name TEXT PRIMARY KEY,
+      state TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    )
+  `;
+  yield* sql`
+    CREATE TABLE messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      seat TEXT NOT NULL REFERENCES seats (name),
+      sender TEXT NOT NULL,
+      body TEXT NOT NULL,
+      state TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      delivered_at INTEGER
+    )
+  `;
+  yield* sql`CREATE INDEX messages_by_seat_state ON messages (seat, state, id)`;
+});
+
+/** Runs the inbox migrations; provide it above `Inbox.layer` so startup leaves a migrated database. */
+export const InboxMigrations = SqliteMigrator.layer({
+  loader: SqliteMigrator.fromRecord({ '0001_create_inbox': createInbox }),
+});

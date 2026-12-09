@@ -1,10 +1,10 @@
 import { Schema } from 'effect';
 
 /**
- * A seat's delivery state, as reported by Claude Code hooks (never read from the screen).
+ * A seat's delivery state, as reported by hc's turn and status events (never read from the screen).
  *
  * - `busy`: a turn is running; hooks deliver mail.
- * - `idle`: the Stop hook found no mail and the seat is waiting for input.
+ * - `idle`: hc reported the turn ended and the seat is waiting for input.
  * - `waking`: the doorbell has been rung and its turn hasn't started yet.
  * - `blocked`: waiting on a permission prompt or question.
  * - `dead`: the seat's process is gone.
