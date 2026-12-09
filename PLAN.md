@@ -106,6 +106,8 @@ content never passes through the screen, and typing only happens when a hook has
 
 ## Architecture
 
+The stack is TypeScript on Bun with Effect; see "Decisions so far".
+
 ```
  rig CLI                               chat UI (phase 5)
      \                                      /
@@ -302,6 +304,15 @@ OpenRig is at <https://github.com/mvschwarz/openrig>; paths below are relative t
 
 - Rebuild, don't fork. OpenRig is the reference.
 - The CLI binary is `rig`, accepting the name collision with OpenRig's.
+- Stack (2026-12-09): TypeScript on Bun, with Effect. Rust was considered and rejected: no real performance gain
+  at this scale, and TypeScript keeps the daemon and the phase 5 chat UI on shared types and gives access to the
+  Agent and MCP SDKs. Integrity comes from guardrails, applied from the first prototype so its code can be reused:
+  - Turborepo over Bun workspaces, with packages under `packages/`.
+  - Type checking with `tsrs` (the Rust port of the TypeScript 7 compiler) in strict mode.
+  - oxlint with `@cloudflare/oxlint-config`, warnings as errors.
+  - Vitest with `@effect/vitest`.
+  - Effect Schema validates everything that crosses a boundary (hook input, socket messages, database rows).
+  - Hooks and `rig` ship as `bun build --compile` binaries, so nothing depends on `PATH` inside a seat.
 - Claude Code only, interactive by default.
 - herdr-core (`hc`) is the terminal host, behind an interface, in a Rigs-owned `HC_SESSION`. A person views a
   seat with `hc attach`. Herdr 0.9.5 is the fallback (phase 0 passed on both). Seats launch with `no_parent` and

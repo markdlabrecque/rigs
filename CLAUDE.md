@@ -8,6 +8,12 @@ Current status: phase 0 passed on Herdr 0.9.5 and herdr-core (see its Result in 
 Terminal host: herdr-core, viewed with `hc attach`. Next is phase 1
 (messaging spike).
 
+## Checks
+
+TypeScript on Bun with Effect, in a Turborepo workspace (`packages/*`). Run `bun run check` before every commit: it
+runs oxlint (Cloudflare's preset, warnings as errors), `tsrs` type checking and Vitest. Don't weaken a rule or a
+compiler flag to get a change through; fix the code, or raise the rule with me.
+
 ## Reference
 
 OpenRig is at <https://github.com/mvschwarz/openrig>; `CLAUDE.local.md` says where it's checked out.
