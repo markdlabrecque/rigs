@@ -287,7 +287,8 @@ the terminal for most use.
 
 ## Where to look in OpenRig
 
-OpenRig is at <https://github.com/mvschwarz/openrig>; paths below are relative to its root. Read it for behaviour and failure cases, not code to copy.
+OpenRig is at <https://github.com/mvschwarz/openrig>; paths below are relative to its root. Read it for behaviour
+and failure cases, not code to copy.
 
 | Topic | Path |
 |---|---|
@@ -332,7 +333,8 @@ OpenRig is at <https://github.com/mvschwarz/openrig>; paths below are relative t
   same folder, because session transcripts are stored inside it. Rigs' own hooks are passed per launch, not written
   into either folder's settings.
 - Worktrees are split by account, in one folder per account (`<account folder>/<repo>/<name>`). The work
-  folder is in the launcher's list of work paths, so its seats route to the work account. Create them with plain `git worktree add` (not Claude Code's `EnterWorktree`, which always
-  prompts for paths outside `.claude/worktrees/`). Each account's user settings grant Read and Edit on its own
+  folder is in the launcher's list of work paths, so its seats route to the work account. Create them with plain
+  `git worktree add` (not Claude Code's `EnterWorktree`, which always prompts for paths outside
+  `.claude/worktrees/`). Each account's user settings grant Read and Edit on its own
   worktree folder and list it in `additionalDirectories`, so any seat can reach every worktree of its own account.
   Workspace trust follows the main repo, so trusting a project once covers all its worktrees.
