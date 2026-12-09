@@ -53,6 +53,20 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       `,
     });
 
+    const insertMessage = SqlSchema.findOne({
+      Request: Schema.Struct({
+        seat: Schema.String,
+        sender: Schema.String,
+        body: Schema.String,
+        now: Schema.Number,
+      }),
+      Result: Schema.Struct({ id: Schema.Number }),
+      execute: (m) => sql`
+        INSERT INTO messages (seat, sender, body, state, created_at)
+        VALUES (${m.seat}, ${m.sender}, ${m.body}, 'queued', ${m.now}) RETURNING id
+      `,
+    });
+
     const setState = (name: string, state: SeatState, now: number) =>
       sql`UPDATE seats SET state = ${state}, updated_at = ${now} WHERE name = ${name}`;
 
@@ -73,15 +87,12 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
         if (row._tag === 'None') {
           return yield* new SeatNotFound({ seat });
         }
-        const inserted = yield* sql<{ id: number }>`
-          INSERT INTO messages (seat, sender, body, state, created_at)
-          VALUES (${seat}, ${sender}, ${body}, 'queued', ${now}) RETURNING id
-        `;
+        const inserted = yield* insertMessage({ seat, sender, body, now });
         const action = onMessageArrival(row.value.state);
         if (action._tag === 'RingDoorbell') {
           yield* setState(seat, action.nextSeatState, now);
         }
-        const result: SendResult = { id: inserted[0]!.id, action };
+        const result: SendResult = { id: inserted.id, action };
         return result;
       }).pipe(sql.withTransaction);
     });
