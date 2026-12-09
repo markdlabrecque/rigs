@@ -5,3 +5,7 @@ dist/
 *.db-*
 __pycache__/
 CLAUDE.local.md
+
+# inflow run data
+.claude/inflow-runs/
+.claude/worktrees/
