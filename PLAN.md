@@ -263,6 +263,36 @@ It's built as real packages (`core`, `daemon`, `hooks`, `cli`), not throwaway sp
 
 Message claiming, closing and redelivery stay out of phase 1; they come with `rig inbox` in phase 3.
 
+**Spikes before the slices (2026-12-09; Claude Code 2.1.340, hc 0.1.22, Bun 1.4.3, Effect 4.2.1):**
+
+- **Hooks.** `--settings <file>` adds hooks alongside the account's own; it doesn't replace them. Hooks inherit
+  the seat's environment (`RIGS_SEAT`). `UserPromptSubmit` accepts `additionalContext` as JSON or plain stdout;
+  `PostToolUse` only as JSON (`hookSpecificOutput.additionalContext`), so always reply in JSON. `Stop` with
+  `{"decision": "block", "reason": …}` continues the turn, and the next `Stop` in that turn has
+  `stop_hook_active: true`. The screen then shows "Stop hook reported a problem" with the reason, so a person sees
+  delivered mail as a hook "problem". Every hook input carries a per-turn `prompt_id`.
+- **Gaps in the hooks.** A turn interrupted with Esc (for example a denied permission) fires no `Stop`, so hooks
+  alone would leave the seat `busy`. hc's events do see it: the turn ends with state `idle`. The daemon should
+  treat an hc turn end on a seat it thinks is `busy` like a `Stop`, in the same transaction. For permission
+  dialogs, `PermissionRequest` fires as the dialog appears, about 6 s before `Notification`
+  (`notification_type: "permission_prompt"`), so use it to mark a seat `blocked`. Slash commands fire no
+  `UserPromptSubmit`.
+- **Doorbell.** Don't use `terminal.send`'s `if: "idle"`: after a normal turn hc reports `done` and stays there, so
+  it would almost never ring. Ring with a plain `terminal.send` after checking that hc's status is `idle` or
+  `done`. hc refuses to type into a `blocked` seat on its own. A send to a `working` seat is typed at once and
+  queued by Claude Code, so don't ring then. Follow `turn` events, not status events: each turn ends with two
+  `done` status events. Draft protection works for a person attached with `hc attach`: a send waits until they
+  submit or clear their draft. But after 60 s of no keys it pastes onto their draft and submits both, so the
+  doorbell line must still make sense with a prefix. Keys sent through the API don't count as a draft.
+- **Daemon socket and hook binary.** Effect's Bun HTTP server and client both take a Unix socket directly
+  (`BunHttpServer.layer({ unix })`, `BunHttpClient.layerOptions({ unix })`); delete a stale socket file before
+  listening. In 4.2.1 the modules are `effect/http` and `effect/http-api`. Hook binaries are about 72 MB, almost
+  all of it the Bun runtime. Startup plus a round trip: about 9 ms with no Effect, 10 ms with Effect Schema only,
+  14 ms with the full typed client (all with `--minify --bytecode`, which needs no top-level await). The hook is a
+  thin client that imports only the shared Schemas; the CLI uses the typed `HttpApiClient`.
+- **Launch.** A seat's folder must already be trusted in its account. An untrusted folder opens on the trust
+  dialog, which hc reports as `blocked` ("trust this folder"); `rig up` should report that instead of waiting.
+
 ### Phase 2: daemon and data model
 
 The daemon proper: SQLite schema for seats, sessions and messages; the terminal host interface with a Herdr
