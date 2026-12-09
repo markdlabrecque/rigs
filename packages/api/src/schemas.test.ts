@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import { Schema } from 'effect';
 
-import { HookInput, StopInput, UserPromptSubmitInput } from './schemas.ts';
+import { HookInput, StopInput, UserPromptSubmitInput, UserPromptSubmitReply } from './schemas.ts';
 
 const base = { session_id: 's1', transcript_path: '/t.jsonl', cwd: '/w', prompt_id: 'p1' };
 
@@ -34,5 +34,18 @@ describe('hook inputs', () => {
 
   it('rejects an unknown event', () => {
     expect(() => Schema.decodeUnknownSync(HookInput)({ ...base, hook_event_name: 'Nope' })).toThrow(/hook_event_name/);
+  });
+});
+
+describe('hook replies', () => {
+  // Claude Code reads `decision: "block"` on UserPromptSubmit as "erase the prompt", so it must never reach the wire.
+  it('does not let a Stop-style block through a UserPromptSubmit reply', () => {
+    const encoded = Schema.encodeUnknownSync(UserPromptSubmitReply)({ decision: 'block', reason: 'x' });
+    expect(encoded).not.toHaveProperty('decision');
+  });
+
+  it('rejects a reply tagged for another hook event', () => {
+    const reply = { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'x' } };
+    expect(() => Schema.encodeUnknownSync(UserPromptSubmitReply)(reply)).toThrow(/hookEventName/);
   });
 });
