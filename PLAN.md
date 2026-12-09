@@ -1,0 +1,325 @@
+# Rigs: plan
+
+Working title: **Rigs**. A small, understandable system for running a team of interactive Claude Code agents
+that message each other reliably. It's a rebuild inspired by [OpenRig](https://github.com/mvschwarz/openrig),
+not a fork of it.
+
+## Why rebuild instead of fork
+
+OpenRig's ideas are good, but its scope is far wider than this project's:
+
+- About 314k lines in the daemon, 77k in the CLI and 16k in the TUI, with 240 database migrations.
+- Codex appears in 281 files and tmux in 270. Removing Codex, Pi, OMP and the stub runtime, and replacing tmux as
+  the terminal host, means touching hundreds of files.
+- Herdr support in OpenRig is a viewing layer (herdr-app shows views as a grid). The agents still run in tmux.
+- The message delivery path this plan replaces is OpenRig's most hardened code: `session-transport.ts` is 6,263
+  lines and `adapters/tmux.ts` is 3,982, mostly reading the screen to avoid typing over drafts and prompts.
+- Once cut that deeply, a fork can't merge upstream, so we'd own all of it anyway.
+
+OpenRig stays useful as a reference: its design ideas, and its record of failure cases (see "Risks").
+
+## Scope
+
+**In:**
+
+- Claude Code agents only, run **interactively** (a real TUI session a person can watch and type into).
+- **Herdr** (herdr-core, with herdr-app or the Herdr TUI as the viewer) as the terminal host instead of tmux.
+- A runtime adapter architecture with two implementations: `claude-code` and `terminal`.
+- Durable messaging between agents using the hybrid delivery design below.
+
+**Out, for now:**
+
+- Codex, Pi, OMP or any other runtime.
+- tmux. The terminal host interface leaves room to add it back later.
+- OpenRig's startup layout and overview views. `up` starts seats and nothing else; arranging them is Herdr's job.
+- Missions, workflows, gateways, multi-host relay, the web UI.
+
+**Later:** a chat UI, in the style of T3 Code or Ovis (phase 5).
+
+## Core concepts
+
+| Concept | Meaning |
+|---|---|
+| **Daemon** | One local process that owns all state (SQLite), starts and restores agents, and brokers messages. Every client talks to it; none keeps its own state. |
+| **Team spec** | A YAML file listing the seats in a team: name, working folder, guidance file. |
+| **Team** | A running instance of a spec. |
+| **Seat** | A stable address, such as `builder@myteam`. The Claude session behind it can be replaced (after a crash or a full context window) and the address stays the same. |
+| **Session** | One Claude Code process in one Herdr pane, with its Claude session id, so it can be restored with `claude --resume <id>`. |
+| **Message** | A durable row in the inbox. States: `queued` → `delivered` → `claimed` → `done`. "Delivered" means the text reached the agent; "done" means the agent handled it. |
+| **Terminal host** | The interface for the terminal layer: create pane, run command, send text, read pane, is the process alive. Herdr-core is the first implementation. |
+| **Runtime adapter** | How to launch, check readiness of, and install files into one kind of seat: `claude-code` or `terminal`. Sits on top of the terminal host. |
+
+## Message delivery: the hybrid design
+
+The inbox stores messages durably. The hard part is waking the recipient, because an idle Claude Code session is
+just waiting for typed input. Delivery depends on the seat's state, which comes from Claude Code hooks, not from
+reading the screen.
+
+**Seat states:** `busy`, `idle`, `waking`, `blocked` (waiting on a permission prompt), `dead`.
+
+**Busy seat** (a turn is running): messages wait in the inbox and are delivered by hooks, never typed.
+
+- `PostToolUse` returns new messages as `additionalContext`, so a long turn sees mail between steps.
+- `Stop` checks the inbox before the turn ends (below).
+
+**Becoming idle** is a request to the daemon, answered in one SQLite transaction. This closes the race where a
+message arrives just as the agent's last hook fires.
+
+1. The `Stop` hook asks: "I'm about to go idle. Anything for me?"
+2. Mail waiting: the daemon marks it delivered and returns it. The hook replies
+   `{"decision": "block", "reason": "<messages>"}` and Claude keeps working. The seat stays `busy`.
+3. No mail: the daemon marks the seat `idle`.
+
+**Message arrival** is also one transaction: insert the row and read the seat's state.
+
+- `busy`: do nothing; a hook will deliver it.
+- `idle`: set the seat to `waking` and ring the doorbell.
+
+**The doorbell** (idle seat): the daemon types a short fixed line into the pane through the terminal host, such
+as "You have new messages." The `UserPromptSubmit` hook on that turn attaches the actual messages as context. Message
+content never passes through the screen, and typing only happens when a hook has confirmed the seat is idle.
+
+**Edge cases:**
+
+- **Permission prompts:** the `Notification` hook moves the seat to `blocked`. Never ring a blocked seat.
+- **A person typing in an idle pane:** the doorbell would land in their draft. Default: skip the doorbell when a
+  person is attached to that pane and show a notification instead. Revisit after the spike.
+- **A crash mid-turn:** no `Stop` hook fires. A liveness check through the terminal host moves a stuck `busy`
+  seat to `idle` or `dead`.
+- **`Stop` hook loops:** Claude Code passes `stop_hook_active: true` when a `Stop` hook has already blocked in this
+  turn. Cap how many times the inbox check can extend one turn.
+- **At-least-once delivery:** anything `delivered` but not `claimed` after a timeout is delivered again. Agents
+  treat messages as idempotent by id.
+
+### Delivery options considered
+
+- **Typing whole messages into the pane (OpenRig today):** rejected. It needs constant screen-reading to avoid
+  drafts, menus and collapsed pastes, which is most of OpenRig's 10k lines of transport and tmux code.
+- **Doorbell only:** kept, but only for confirmed-idle seats.
+- **Hooks only:** kept for busy seats. On its own it can't wake an idle agent, because no hook fires while Claude
+  waits for input.
+- **The agent blocks in a "wait for mail" tool call:** rejected as the main path. It relies on the agent choosing to
+  call it, holds a turn open, and makes the session hard for a person to talk to. (OpenRig has this as
+  `rig_queue_wait`.)
+- **Headless agents driven by a protocol (Agent SDK, `claude -p --resume`, ACP):** the cleanest delivery, but you
+  lose the live interactive terminal, and interactive agents are preferred. Revisit for seats nobody watches.
+
+## Architecture
+
+```
+ rig CLI                               chat UI (phase 5)
+     \                                      /
+      +---- local socket / HTTP to the daemon ----+
+                         |
+                      daemon
+            /            |              \
+     SQLite        runtime adapters     hook endpoint
+   (seats,        (claude-code,        (Stop, PostToolUse,
+   sessions,       terminal)            UserPromptSubmit,
+   messages)           |                Notification, SessionStart)
+                  terminal host
+                  (herdr-core; a person watches
+                   a seat with `hc attach`)
+```
+
+- **Hooks** are tiny scripts (or one script with a mode argument) that post to the daemon and print its answer.
+  They're installed in each managed launch's own settings, not the user's global settings.
+- **Agents send messages** through the CLI (`rig send <seat> "<text>"`) from Bash, or through an MCP tool.
+  Start with the CLI; add MCP if the CLI proves awkward for agents.
+- **Seat guidance:** a managed block in each seat's `CLAUDE.md` saying who the agent is, who its teammates are, and
+  how to read and close messages.
+
+## CLI
+
+The binary is `rig`, the same name as OpenRig's CLI. The collision is accepted.
+
+| Command | Does |
+|---|---|
+| `rig daemon start` / `stop` | Run the daemon |
+| `rig up <spec>` | Start every seat in a team, nothing more |
+| `rig down <team>` | Stop a team's seats |
+| `rig ps` | Seats, their state and their inbox counts |
+| `rig send <seat> <text>` | Queue a message |
+| `rig inbox` | For an agent: list, claim and close its own messages |
+| `rig attach <seat>` | Attach this terminal to the seat (`hc attach`; Ctrl+\ detaches) |
+
+## Phases
+
+### Phase 0: confirm herdr-core can host agents (spike)
+
+OpenRig talks to herdr-app through its control socket, but only to arrange views. Confirm herdr-core can
+programmatically:
+
+- create a pane and run a command in it,
+- send text to a pane,
+- read a pane's contents (for diagnostics, not delivery),
+- report whether the pane's process is still alive.
+
+Start by reading how OpenRig's Herdr code (48 files) uses the socket, then test it directly.
+**Exit:** a script that starts `claude` in a Herdr pane, sends it a line, and detects when it exits.
+If herdr-core can't do this, decide between the Herdr TUI, a different host, or tmux behind the same interface.
+
+**Result (2026-12-09): passed on both Herdr 0.9.5 and herdr-core 0.1.22.** Each has a spike script (Python,
+standard library only, talking to the control socket directly). Each script launches `claude` through the launcher,
+sends `Reply with exactly one word: PONG`, sees `PONG` on screen, sends `/exit` and detects the exit. Both hosts
+also detected a `kill -9` of claude immediately.
+
+- Herdr 0.9.5 (the `herdr` package): `herdr --session rigs-spike server &`, then
+  `spike/phase0.py --session rigs-spike`.
+- herdr-core (`pacman -S herdr-core`, binary `hc`): `HC_SESSION=rigs-spike hc server start`, then
+  `spike/phase0_hc.py --session rigs-spike`. The script also runs the `kill -9` test.
+
+Both hosts:
+
+- **Environment leak:** a terminal inherits the environment of whatever started the server or core. Started from a
+  Claude Code session, that's `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CONFIG_DIR` and about 15 other
+  `CLAUDE*` variables. On hc it comes from the core, not the calling client: removing variables from the `hc` call
+  changes nothing. Both spikes remove every `CLAUDE*` variable in the launch line (`exec env -u …
+  <launcher>`). The launched session then gets its own session id and the account its folder routes to. This
+  widens the `CLAUDE_CONFIG_DIR` decision below: remove all `CLAUDE*` variables, not only that one. (Alternatively,
+  start the host with a clean environment; hc's `server.restart` takes a replacement environment.)
+- **Launch with `exec`**, so the terminal's program is claude and its exit is the terminal's exit.
+- **Rigs' hooks stay the source of truth** for idle and busy, since that switch has to be one SQLite transaction.
+  Each host's own status is useful for diagnostics and for the viewer.
+
+Herdr 0.9.5:
+
+- **Isolation:** `herdr --session <name> server` runs a headless server with its own socket
+  (`~/.config/herdr/sessions/<name>/herdr.sock`).
+- **Protocol:** newline-delimited JSON, `{"id", "method", "params"}`. The server closes the connection after each
+  reply, except an `events.subscribe` stream. Socket enums use snake_case (`recent_unwrapped`), while the CLI uses
+  kebab-case. `herdr api schema --json` prints the schema.
+- **Methods used:** `workspace.create` (cwd, env, label), `pane.send_input` (text plus keys such as `enter`, in one
+  call), `pane.read`, `pane.wait_for_output`, `pane.process_info`, `workspace.close`, and `events.subscribe` with
+  `pane.exited`, `pane.agent_detected` and `pane.agent_status_changed`.
+- **Exit:** `pane_exited` with no exit code or signal. The pane closes (and its workspace, if it was the only pane),
+  so its last screen is gone.
+- **Status** comes from Herdr's Claude integration, a hook (`hooks/herdr-agent-state.sh`) that `herdr integration
+  install claude` put in both accounts' settings. Idle arrived about 4 s after launch, at real readiness.
+- **Typing** is raw: `pane.send_input` has no protection for a person's draft.
+- `pane.report_agent` and `pane.report_metadata` let Rigs show seat state and inbox counts in Herdr's sidebar.
+- `pane.read` with `lines: 60` took about 5 s on an idle Claude pane. Keep reads to diagnostics.
+- **Viewer:** the Herdr TUI (`herdr --session <name>`) shows the session's workspaces.
+
+herdr-core 0.1.22:
+
+- **Isolation:** `HC_SESSION=<name>` gives a separate core with its own socket
+  (`$XDG_RUNTIME_DIR/herdr-core/<name>.sock`). `hc server status` starts a core if none is running, so set
+  `HC_SESSION` before any `hc` call. The core runs as a systemd user service and survives logout.
+- **Protocol:** JSON-RPC 2.0, one message per line, and one connection serves many requests. Start with
+  `hello {generation: 1}`. `hc schema` prints an OpenRPC schema.
+- **Methods used:** `terminal.run` (`line` or `argv`, cwd, name, labels, `no_parent`, `no_notify`), `terminal.get`
+  (foreground process and pid, status, turn), `terminal.send` (`wait: true` returns when the turn ends),
+  `terminal.read`, `terminal.kill`, `terminal.rm`, and `events.subscribe`. A subscription can't name a terminal
+  that doesn't exist yet. Filter on a label set at launch instead, which is also how a daemon would watch a whole
+  team.
+- **Exit:** a `finished` event with `exit_code` and `signal` (`signal: 9` for the kill). The finished terminal stays
+  until `terminal.rm`, so `hc read` still works on it after a crash.
+- **Status** comes from Claude Code itself: its binary emits OSC 7501 reports (`idle`, `working`, `done`, with a
+  short summary in `msg`), with no hook needed. The first `idle` arrives about 0.1 s after launch, before claude is
+  in the foreground, so it isn't a readiness signal. Use the `SessionStart` hook for readiness.
+- **Typing is draft-aware:** `terminal.send` pastes, then presses Enter only after about 3 s of quiet, or after a
+  person sends or clears their draft (up to 60 s from their last key). It refuses a `blocked` program unless
+  `force`, and `if: "idle"` makes it type only when idle. It also handled a booting agent: sent 0.3 s after launch,
+  the reply came back 2.3 s later. This covers most of the plan's doorbell edge cases ("a person typing in an idle
+  pane", "never ring a blocked seat").
+- **Parent notes:** hc types notes about a child into its parent terminal by default. Rigs must launch seats with
+  `no_parent` and `no_notify`, or set `notes = false` in `~/.config/herdr-core/config.toml`.
+- `hc server restart` keeps programs running across a core upgrade.
+- **Viewer:** hc has no layout or UI of its own. A person watches a seat with `hc attach <t>` in any terminal
+  (Ctrl+\ detaches) or through herdr-app (the desktop app, not installed here). I haven't checked whether the
+  Herdr 0.9.5 TUI can show hc terminals.
+
+| | Herdr 0.9.5 | herdr-core 0.1.22 |
+|---|---|---|
+| Exit report | event only | event with exit code and signal; screen kept |
+| Claude status | Herdr's hook in account settings | Claude Code's own OSC 7501 |
+| Readiness | status `idle` is real readiness | first `idle` is too early; use `SessionStart` |
+| Safe typing | none | waits for a person's draft; refuses blocked; `if: idle` |
+| Connections | one per request | persistent JSON-RPC |
+| Viewer | built-in TUI | `hc attach`, or herdr-app |
+| Maturity | 0.9.x | 0.1.x |
+
+Decision (2026-12-09): herdr-core is the terminal host, in a Rigs-owned `HC_SESSION`, with `hc attach <t>` for
+viewing a seat. Herdr 0.9.5 stays a working fallback behind the same interface.
+
+### Phase 1: messaging spike
+
+The smallest test of the hybrid design: two Claude Code sessions in Herdr, an inbox server (SQLite and about 100
+lines), and `Stop`, `PostToolUse`, `UserPromptSubmit` and `Notification` hooks.
+**Exit:** messages sent to a busy agent arrive by hook; messages sent to an idle agent arrive by doorbell; a message
+sent during the busy-to-idle switch is never lost (test this in a loop).
+
+### Phase 2: daemon and data model
+
+The daemon proper: SQLite schema for seats, sessions and messages; the terminal host interface with a Herdr
+implementation; the two runtime adapters; the hook endpoint. Port the spike's delivery logic into it.
+
+### Phase 3: teams and the CLI
+
+Team spec format, `up`, `down`, `ps`, `send`, `inbox`, `attach`. Managed `CLAUDE.md` blocks. Capture each
+session's Claude session id from the `SessionStart` hook.
+
+### Phase 4: restore and resilience
+
+Restore seats with `claude --resume <id>` after a crash, a daemon restart or a reboot. Liveness checks, redelivery,
+replacing a session behind a seat when its context fills up.
+
+### Phase 5: chat UI
+
+A chat interface in the style of T3 Code or Ovis, as another daemon client: pick a seat, read its conversation,
+send it messages, see the team's message traffic. Open questions for later: web or desktop; reading the
+conversation from Claude Code's transcript files or from hook events; whether the chat UI can replace looking at
+the terminal for most use.
+
+## Risks
+
+- **Herdr-core's API may not cover phase 0's needs.** That's why it's first.
+- **Rediscovering OpenRig's edge cases.** Much of OpenRig's size is hard-won fixes. Use it as a checklist:
+  - `packages/test-system/scenarios/`: each file is named for a class of bug.
+  - `docs/reference/`: documents most failure modes, including the workspace-trust prompt on first launch,
+    permission prompts during startup ("Startup attention"), compaction and resume behaviour, and hooks that can't
+    find `node` on the PATH.
+- **Claude Code hook behaviour can change between releases.** Pin the tested Claude Code version and keep the
+  phase 1 race test as a regression test.
+
+## Where to look in OpenRig
+
+OpenRig is at <https://github.com/mvschwarz/openrig>; paths below are relative to its root. Read it for behaviour and failure cases, not code to copy.
+
+| Topic | Path |
+|---|---|
+| Overall map | `ARCHITECTURE.md` |
+| Herdr integration (start of phase 0) | `docs/reference/herdr-app.md`; `grep -rli herdr packages/daemon/src packages/cli/src` |
+| Per-seat `CLAUDE_CONFIG_DIR`, resume with the same folder | `packages/daemon/src/domain/claude-managed-launch.ts`, `claude-restart-in-place.ts`, `adapters/claude-resume.ts` |
+| Runtime adapter interface | `packages/daemon/src/domain/runtime-adapter.ts`; smallest example `adapters/terminal-adapter.ts` |
+| Claude Code launch, hooks, trust | `packages/daemon/src/adapters/claude-code-adapter.ts`, `domain/claude-activity-hooks.ts` |
+| Message delivery (what to avoid) | `packages/daemon/src/domain/session-transport.ts`, `adapters/tmux.ts` |
+| Wake and escalation for unread handoffs | `packages/daemon/src/domain/queue-wake-ladder.ts` |
+| Known failure cases | `packages/test-system/scenarios/`, `docs/reference/getting-started.md` |
+
+## Decisions so far
+
+- Rebuild, don't fork. OpenRig is the reference.
+- The CLI binary is `rig`, accepting the name collision with OpenRig's.
+- Claude Code only, interactive by default.
+- herdr-core (`hc`) is the terminal host, behind an interface, in a Rigs-owned `HC_SESSION`. A person views a
+  seat with `hc attach`. Herdr 0.9.5 is the fallback (phase 0 passed on both). Seats launch with `no_parent` and
+  `no_notify`, and the launch command removes every inherited `CLAUDE*` variable.
+- Runtime adapters: `claude-code` and `terminal`.
+- Hybrid delivery: hooks for busy seats, a confirmed-idle doorbell for idle seats.
+- No startup layout; Herdr handles viewing.
+- Chat UI later, as phase 5.
+- Accounts: launch Claude through a configurable launcher that picks the account from the working folder, so a
+  seat's account follows its folder by the same rules as everywhere else.
+  A team spec may pin an account (`account: work` or `personal`, passed as `--work` or `--personal`), with an
+  optional per-seat override. The daemon must remove any inherited `CLAUDE_CONFIG_DIR` from a seat's environment
+  unless the spec pins one: the launcher lets an exported value win, so a daemon started from a personal session
+  would otherwise push every seat onto the personal account. Restores (`claude --resume`) must use the
+  same folder, because session transcripts are stored inside it. Rigs' own hooks are passed per launch, not written
+  into either folder's settings.
+- Worktrees are split by account, in one folder per account (`<account folder>/<repo>/<name>`). The work
+  folder is in the launcher's list of work paths, so its seats route to the work account. Create them with plain `git worktree add` (not Claude Code's `EnterWorktree`, which always
+  prompts for paths outside `.claude/worktrees/`). Each account's user settings grant Read and Edit on its own
+  worktree folder and list it in `additionalDirectories`, so any seat can reach every worktree of its own account.
+  Workspace trust follows the main repo, so trusting a project once covers all its worktrees.
