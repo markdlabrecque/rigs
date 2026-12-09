@@ -2,12 +2,12 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup } from 'effect/http-api';
 import { Schema } from 'effect';
 
 import {
-  HookReply,
   SendRequest,
   SendResponse,
   StartSeatRequest,
   StartSeatResponse,
   UserPromptSubmitInput,
+  UserPromptSubmitReply,
 } from './schemas.ts';
 
 export const MessagesGroup = HttpApiGroup.make('messages').add(
@@ -18,7 +18,7 @@ export const HooksGroup = HttpApiGroup.make('hooks').add(
   HttpApiEndpoint.post('promptSubmit', '/hooks/prompt-submit', {
     query: { seat: Schema.String },
     payload: UserPromptSubmitInput,
-    success: HookReply,
+    success: UserPromptSubmitReply,
   }),
 );
 

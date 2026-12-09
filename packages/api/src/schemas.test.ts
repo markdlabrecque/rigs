@@ -33,6 +33,6 @@ describe('hook inputs', () => {
   });
 
   it('rejects an unknown event', () => {
-    expect(() => Schema.decodeUnknownSync(HookInput)({ ...base, hook_event_name: 'Nope' })).toThrow();
+    expect(() => Schema.decodeUnknownSync(HookInput)({ ...base, hook_event_name: 'Nope' })).toThrow(/hook_event_name/);
   });
 });
