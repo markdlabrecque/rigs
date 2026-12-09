@@ -5,7 +5,6 @@ import { onMessageArrival } from '../arrival.ts';
 import type { ArrivalAction } from '../arrival.ts';
 import { MessageRow, SeatRow } from './schema.ts';
 import type { SeatState } from '../seat.ts';
-import { SeatState as SeatStateSchema } from '../seat.ts';
 
 /** What hc told us about a seat, independent of hc's wire format. */
 export const TurnStarted = Schema.TaggedStruct('TurnStarted', {});
@@ -97,13 +96,20 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       }).pipe(sql.withTransaction);
     });
 
-    /** Applies an hc event to a seat. Repeating an event changes nothing. Returns the seat's new state. */
+    /**
+     * Applies an hc event to a seat. Repeating an event changes nothing. A turn end while the seat is waking repeats
+     * the turn end that preceded the ring and leaves the seat waking (a waking seat that never starts its turn is
+     * handled by the phase 2 timeout, not here). Returns the seat's new state.
+     */
     const seatEvent = Effect.fn('Inbox.seatEvent')(function* (seat: string, event: SeatEvent) {
       const now = yield* Clock.currentTimeMillis;
       return yield* Effect.gen(function* () {
         const row = yield* findSeat(seat);
         if (row._tag === 'None') {
           return yield* new SeatNotFound({ seat });
+        }
+        if (event._tag === 'TurnEnded' && row.value.state === 'waking') {
+          return row.value.state;
         }
         const next = nextState(event);
         if (row.value.state !== next) {
@@ -129,7 +135,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     /** The seat's current state, if it is registered. */
     const seatState = Effect.fn('Inbox.seatState')(function* (seat: string) {
       const row = yield* findSeat(seat);
-      return row._tag === 'None' ? undefined : Schema.decodeSync(SeatStateSchema)(row.value.state);
+      return row._tag === 'None' ? undefined : row.value.state;
     });
 
     return { registerSeat, send, seatEvent, promptSubmitted, seatState };

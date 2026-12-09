@@ -85,6 +85,19 @@ describe('Inbox', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('keeps a waking seat waking on a repeated turn end', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a');
+      const rung = yield* inbox.send('a', 'b', 'first');
+      expect(rung.action._tag).toBe('RingDoorbell');
+      expect(yield* inbox.seatEvent('a', turnEnded)).toBe('waking');
+      expect(yield* inbox.seatState('a')).toBe('waking');
+      const second = yield* inbox.send('a', 'b', 'second');
+      expect(second.action).toEqual({ _tag: 'Hold', reason: 'waking' });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('promptSubmitted returns waiting mail once and keeps the seat state', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
