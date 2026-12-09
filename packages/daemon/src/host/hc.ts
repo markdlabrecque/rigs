@@ -37,9 +37,11 @@ const decodeEvent = Schema.decodeUnknownOption(HcEvent);
 const decodeStatusData = Schema.decodeUnknownOption(StatusData);
 
 /**
- * Maps one hc event to what the inbox cares about. `working` starts a turn, `done` ends it, `blocked` is a
- * prompt, `finished` is the process ending. `idle`, `error`, `turn` and the rest carry no news: the turn counter
- * moves with `done`, so reading `turn` too would end each turn twice.
+ * Maps one hc event to what the inbox cares about. `working` starts a turn, `done` and `idle` end it, `blocked` is
+ * a prompt, `finished` is the process ending. `idle` counts because Esc takes a seat from `working` to `idle` with
+ * no `done`, and that turn end must still ring for waiting mail. The usual `done` then `idle` doesn't end a turn
+ * twice: repeats of the same event are dropped, and a turn end on a waking seat changes nothing. `error`, `turn`
+ * and the rest carry no news: the turn counter moves with `done`, so reading `turn` too would end each turn twice.
  */
 export const toSeatEvent = (params: unknown): SeatEvent | undefined => {
   const event = decodeEvent(params);
@@ -61,7 +63,7 @@ export const toSeatEvent = (params: unknown): SeatEvent | undefined => {
   if (state === 'working') {
     return TurnStarted.make({});
   }
-  if (state === 'done') {
+  if (state === 'done' || state === 'idle') {
     return TurnEnded.make({});
   }
   if (state === 'blocked') {

@@ -96,7 +96,7 @@ describe('HcTerminalHost', () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect('subscribes by label and decodes events, dropping the duplicate done', () =>
+  it.effect('subscribes by label and decodes events, dropping the done and idle that repeat a turn end', () =>
     Effect.gen(function* () {
       const fake = startFake(dir, {}, [
         status('idle'),
@@ -113,9 +113,36 @@ describe('HcTerminalHost', () => {
       const host = yield* makeHcHost({ socketPath: fake.path, settingsFile: '/s.json', env });
       const events = yield* host.events('dev').pipe(Stream.runCollect);
 
-      expect(events.map((e) => e._tag)).toEqual(['TurnStarted', 'Blocked', 'TurnStarted', 'TurnEnded', 'Finished']);
+      expect(events.map((e) => e._tag)).toEqual([
+        'TurnEnded',
+        'TurnStarted',
+        'Blocked',
+        'TurnStarted',
+        'TurnEnded',
+        'Finished',
+      ]);
       const subscribe = fake.requests.find((r) => r.method === 'events.subscribe');
       expect(subscribe?.params).toEqual({ labels: { 'rigs-seat': 'dev' } });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('ends the turn when Esc takes a seat from working to idle', () =>
+    Effect.gen(function* () {
+      const fake = startFake(dir, {}, [status('working'), status('idle')]);
+      yield* Effect.addFinalizer(() => Effect.sync(fake.stop));
+      const host = yield* makeHcHost({ socketPath: fake.path, settingsFile: '/s.json', env });
+      const events = yield* host.events('dev').pipe(Stream.runCollect);
+      expect(events.map((e) => e._tag)).toEqual(['TurnStarted', 'TurnEnded']);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('ends the turn once when done is followed by idle', () =>
+    Effect.gen(function* () {
+      const fake = startFake(dir, {}, [status('working'), status('done'), status('idle')]);
+      yield* Effect.addFinalizer(() => Effect.sync(fake.stop));
+      const host = yield* makeHcHost({ socketPath: fake.path, settingsFile: '/s.json', env });
+      const events = yield* host.events('dev').pipe(Stream.runCollect);
+      expect(events.map((e) => e._tag)).toEqual(['TurnStarted', 'TurnEnded']);
     }).pipe(Effect.scoped),
   );
 
@@ -144,8 +171,12 @@ describe('HcTerminalHost', () => {
 });
 
 describe('toSeatEvent', () => {
+  it('ends a turn on done and on idle', () => {
+    expect(toSeatEvent(status('done'))?._tag).toBe('TurnEnded');
+    expect(toSeatEvent(status('idle'))?._tag).toBe('TurnEnded');
+  });
+
   it('ignores statuses and event types with no news', () => {
-    expect(toSeatEvent(status('idle'))).toBeUndefined();
     expect(toSeatEvent(status('error'))).toBeUndefined();
     expect(toSeatEvent({ type: 'title', data: {} })).toBeUndefined();
     expect(toSeatEvent('nonsense')).toBeUndefined();
