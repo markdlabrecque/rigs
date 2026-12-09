@@ -15,6 +15,12 @@
         "vitest": "5.1.2",
       },
     },
+    "packages/api": {
+      "name": "@rigs/api",
+      "dependencies": {
+        "effect": "4.2.1",
+      },
+    },
     "packages/core": {
       "name": "@rigs/core",
       "dependencies": {
@@ -114,6 +120,8 @@
     "@oxlint/binding-win32-ia32-msvc": ["@oxlint/binding-win32-ia32-msvc@1.97.0", "", { "os": "win32", "cpu": "ia32" }, "sha512-uSAHZTXDi9/PWAdXmzcChAb+3LzJmj3PVAH5BS5atfAbPl5aElUHPoSUVppNi43uhDZnfDuM4klF0aZ2RBX65A=="],
 
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.97.0", "", { "os": "win32", "cpu": "x64" }, "sha512-zLJxu29XS+qosbfcKiwCap8tuHmSpGAWY3HYKSg60rd4xaEOucVqqlJaU6Ee60zPivahQGOHrfKxro5n5p59ww=="],
+
+    "@rigs/api": ["@rigs/api@workspace:packages/api"],
 
     "@rigs/core": ["@rigs/core@workspace:packages/core"],
 
