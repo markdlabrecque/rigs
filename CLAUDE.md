@@ -6,7 +6,7 @@ made so far. Don't reopen a listed decision without a reason.
 
 Current status: phase 0 passed on Herdr 0.9.5 and herdr-core (see its Result in `PLAN.md`; spikes in `spike/`).
 Terminal host: herdr-core, viewed with `hc attach`. Next is phase 1
-(messaging spike).
+(messaging spike). `CURRENT.md` says where work stands.
 
 ## Checks
 
