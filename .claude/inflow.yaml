@@ -65,6 +65,6 @@ merge:
 # See "Pull requests" in the inflow README before turning it on.
 # Bead pull requests open into the session's branch (develop); the final one goes from develop into main.
 pull_requests:
-  enabled: true
+  enabled: false
   replaces: review # the agent stage that no-mistakes stands in for (default: review, when there is one)
   ci_timeout: 30m # how long to wait for CI on a pull request's current head
