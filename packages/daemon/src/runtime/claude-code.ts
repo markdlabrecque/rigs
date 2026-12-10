@@ -10,6 +10,8 @@ export const claudeCodeArgv = (options: {
   readonly settingsFile: string;
   /** The environment the seat would inherit. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** The account the seat is pinned to; when set, the launcher gets `--work` or `--personal`. */
+  readonly account?: 'work' | 'personal';
 }): ReadonlyArray<string> => {
   const claudeVars = Object.keys(options.env)
     .filter((name) => name.startsWith('CLAUDE'))
@@ -20,6 +22,7 @@ export const claudeCodeArgv = (options: {
     ...claudeVars.flatMap((name) => ['-u', name]),
     `RIGS_SEAT=${options.seat}`,
     launcher,
+    ...(options.account === undefined ? [] : [`--${options.account}`]),
     '--settings',
     options.settingsFile,
   ];
