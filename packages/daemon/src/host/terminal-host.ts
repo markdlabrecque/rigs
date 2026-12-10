@@ -24,6 +24,8 @@ export interface SeatStatus {
   /** The program's own word (`idle`, `working`, `done`, `blocked`), if it ever said. */
   readonly status: string | null;
   readonly pid: number | null;
+  /** The program's exit code once it has ended, when the host reports one. */
+  readonly exitCode: number | null;
 }
 
 /** Where seats run. hc is the first implementation; the Herdr fallback must supply the same events. */

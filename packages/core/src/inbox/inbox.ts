@@ -57,6 +57,11 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       Result: SeatRow,
       execute: (name) => sql`SELECT name, state, updated_at, cwd, runtime FROM seats WHERE name = ${name}`,
     });
+    const listSeats = SqlSchema.findAll({
+      Request: Schema.Void,
+      Result: SeatRow,
+      execute: () => sql`SELECT name, state, updated_at, cwd, runtime FROM seats ORDER BY name`,
+    });
     const queuedFor = SqlSchema.findAll({
       Request: Schema.String,
       Result: MessageRow,
@@ -245,7 +250,13 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return row._tag === 'None' ? undefined : row.value.state;
     });
 
+    /** Every seat row, oldest name first. */
+    const seats = Effect.fn('Inbox.seats')(function* () {
+      return yield* listSeats();
+    });
+
     return {
+      seats,
       registerSeat,
       openSession,
       recordSessionId,

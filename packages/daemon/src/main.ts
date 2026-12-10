@@ -5,7 +5,7 @@ import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { BunHttpServer, BunRuntime } from '@effect/platform-bun';
 import { HttpApiBuilder } from 'effect/http-api';
 import { HttpRouter } from 'effect/http';
-import { Layer } from 'effect';
+import { Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
 import { resolveSocketPath } from '@rigs/api/schemas';
 import { Inbox, InboxMigrations } from '@rigs/core';
@@ -37,12 +37,20 @@ const FollowerLive = SeatFollower.layerWith({
   Layer.provideMerge(Layer.mergeAll(InboxLive, HostLive, Layer.succeed(LaunchConfig, { settingsFile, env: hcEnv }))),
 );
 
+// Seats are checked against the host before the server starts accepting requests.
+const ReconcileLive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const follower = yield* SeatFollower;
+    yield* follower.reconcile;
+  }),
+).pipe(Layer.provideMerge(FollowerLive));
+
 const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
 
 const ServerLive = HttpRouter.serve(ApiLive).pipe(
   Layer.provide(BunHttpServer.layer({ unix: socket })),
   // The handlers' services are resolved per request, so they are provided to the server.
-  Layer.provide(FollowerLive),
+  Layer.provide(ReconcileLive),
 );
 
 BunRuntime.runMain(Layer.launch(ServerLive));

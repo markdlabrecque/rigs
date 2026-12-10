@@ -95,7 +95,7 @@ describe('HcTerminalHost', () => {
       expect(run?.['argv']).toEqual(argv);
       expect(fake.requests[2]?.params).toEqual({ terminal: 'dev', text: 'You have new messages.' });
       expect(fake.requests[2]?.params).not.toHaveProperty('if');
-      expect(seatStatus).toEqual({ live: true, turn: 3, status: 'idle', pid: 42 });
+      expect(seatStatus).toEqual({ live: true, turn: 3, status: 'idle', pid: 42, exitCode: null });
     }).pipe(Effect.scoped),
   );
 

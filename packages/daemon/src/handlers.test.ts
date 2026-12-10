@@ -52,7 +52,8 @@ const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], 
         return { terminal: 't7' };
       }),
     send: (_seat, text) => Effect.sync(() => void sent.push(text)),
-    status: (): Effect.Effect<SeatStatus, HostError> => Effect.succeed({ live: true, turn: 1, status, pid: 1 }),
+    status: (): Effect.Effect<SeatStatus, HostError> =>
+      Effect.succeed({ live: true, turn: 1, status, pid: 1, exitCode: null }),
     events: () => stream ?? Stream.fromIterable(events),
     kill: () => Effect.void,
   });
