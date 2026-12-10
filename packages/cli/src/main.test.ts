@@ -1,4 +1,13 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@effect/vitest';
@@ -59,7 +68,7 @@ describe('rig send', () => {
 
 describe('rig daemon', () => {
   let dir = '';
-  let env = { RIGS_STATE_DIR: '', RIGS_SOCKET: '', RIGS_DAEMON: '' };
+  let env = { RIGS_STATE_DIR: '', RIGS_SOCKET: '', RIGS_DAEMON: '', PATH: '', HC_LOG: '' };
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'rig-cli-'));
     const standIn = join(dir, 'fake-daemon.ts');
@@ -68,7 +77,18 @@ describe('rig daemon', () => {
       "#!/usr/bin/env bun\nBun.serve({ unix: process.env['RIGS_SOCKET'] ?? '', fetch: () => new Response('ok') });\nconsole.log('stand-in up');\n",
     );
     chmodSync(standIn, 0o755);
-    env = { RIGS_STATE_DIR: join(dir, 'state'), RIGS_SOCKET: join(dir, 'rigs.sock'), RIGS_DAEMON: standIn };
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    const hc = join(bin, 'hc');
+    writeFileSync(hc, '#!/bin/sh\necho "$HC_SESSION $@" >> "$HC_LOG"\nexit "${HC_EXIT:-0}"\n');
+    chmodSync(hc, 0o755);
+    env = {
+      RIGS_STATE_DIR: join(dir, 'state'),
+      RIGS_SOCKET: join(dir, 'rigs.sock'),
+      RIGS_DAEMON: standIn,
+      PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+      HC_LOG: join(dir, 'hc.log'),
+    };
   });
   afterEach(() => {
     const pidFile = join(dir, 'state', 'daemon.pid');
@@ -113,6 +133,35 @@ describe('rig daemon', () => {
     expect(result.code).not.toBe(0);
     expect(result.stderr).toMatch(/exited with code 3/);
     expect(Date.now() - began).toBeLessThan(8000);
+    expect(existsSync(join(dir, 'state', 'daemon.pid'))).toBe(false);
+  });
+
+  it('start runs hc server start in the rigs session before the daemon', async () => {
+    const started = await runRig(['daemon', 'start'], env);
+    expect(started.code).toBe(0);
+    expect(readFileSync(env.HC_LOG, 'utf8')).toBe('rigs server start\n');
+    await runRig(['daemon', 'stop'], env);
+    rmSync(env.HC_LOG);
+    const custom = await runRig(['daemon', 'start'], { ...env, HC_SESSION: 'other' });
+    expect(custom.code).toBe(0);
+    expect(readFileSync(env.HC_LOG, 'utf8')).toBe('other server start\n');
+  });
+
+  it('start reports a failing hc and does not start the daemon', async () => {
+    const result = await runRig(['daemon', 'start'], { ...env, HC_EXIT: '1' });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^rig: cannot start hc's core: /);
+    expect(existsSync(join(dir, 'state', 'daemon.pid'))).toBe(false);
+    expect(existsSync(env.RIGS_SOCKET)).toBe(false);
+  });
+
+  it('start reports a missing hc', async () => {
+    const only = join(dir, 'only-bun');
+    mkdirSync(only);
+    symlinkSync(process.execPath, join(only, 'bun'));
+    const result = await runRig(['daemon', 'start'], { ...env, PATH: only });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/^rig: cannot start hc's core: /);
     expect(existsSync(join(dir, 'state', 'daemon.pid'))).toBe(false);
   });
 

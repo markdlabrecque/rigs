@@ -6,7 +6,7 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { HttpRouter } from 'effect/http';
 import { Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import { resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
+import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
 import { Inbox, InboxMigrations } from '@rigs/core';
 
 import { DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
@@ -19,7 +19,7 @@ const env = process.env;
 const socket = resolveSocketPath(env);
 const stateDir = resolveStateDir(env);
 // Seats live in a Rigs-owned hc session, never the person's default one.
-const hcEnv = { ...env, HC_SESSION: env['HC_SESSION'] ?? 'rigs' };
+const hcEnv = { ...env, HC_SESSION: resolveHcSession(env) };
 
 const rigPath = env['RIG_BIN'] ?? Bun.which('rig') ?? '';
 if (!isAbsolute(rigPath)) {
