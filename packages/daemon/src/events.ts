@@ -1,5 +1,4 @@
-import { Context, Deferred, Effect, Fiber, Layer, Queue, Scope, Stream } from 'effect';
-import type { Duration } from 'effect';
+import { Context, Deferred, Duration, Effect, Fiber, Layer, Queue, Scope, Stream } from 'effect';
 import { Inbox } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
@@ -14,13 +13,21 @@ const READY = new Set(['idle', 'done']);
 /** How long a waking seat may go without starting a turn before it is put back to idle. */
 export const DEFAULT_WAKING_TIMEOUT: Duration.Input = '30 seconds';
 
+/** How long mail may stay delivered, unclaimed, before it is moved back to queued and the seat rung again. */
+export const DEFAULT_REDELIVERY_TIMEOUT: Duration.Input = '10 minutes';
+
 interface Tagged {
   readonly seat: string;
   readonly event: SeatEvent;
   readonly done?: Deferred.Deferred<void>;
 }
 
-const makeFollower = (wakingTimeout: Duration.Input) =>
+interface Timeouts {
+  readonly wakingTimeout: Duration.Input;
+  readonly redeliveryTimeout: Duration.Input;
+}
+
+const makeFollower = ({ wakingTimeout, redeliveryTimeout }: Timeouts) =>
   Effect.gen(function* () {
     const inbox = yield* Inbox;
     const host = yield* TerminalHost;
@@ -68,6 +75,27 @@ const makeFollower = (wakingTimeout: Duration.Input) =>
         ),
       ),
       Effect.forkScoped,
+    );
+
+    // Stale delivered mail goes back to queued; the check runs at least once a minute.
+    const redeliveryMillis = Duration.toMillis(redeliveryTimeout);
+    const requeueAll = Effect.gen(function* () {
+      const seats = yield* inbox.seats();
+      yield* Effect.forEach(
+        seats.filter((row) => row.state !== 'dead'),
+        (row) =>
+          inbox.requeueStale(row.name, redeliveryMillis).pipe(
+            Effect.flatMap((result) => (result.action?._tag === 'RingDoorbell' ? ring(row.name) : Effect.void)),
+            Effect.catch((error) => Effect.logWarning(`requeue for ${row.name} failed: ${String(error)}`)),
+          ),
+        { discard: true },
+      );
+    });
+    yield* Effect.sleep(Duration.min(Duration.fromInputUnsafe(redeliveryTimeout), Duration.minutes(1))).pipe(
+      Effect.andThen(requeueAll),
+      Effect.catch((error) => Effect.logWarning(`requeue pass failed: ${String(error)}`)),
+      Effect.forever,
+      Effect.forkIn(scope),
     );
 
     /** Starts following a seat's events in the background, for as long as the daemon runs. */
@@ -137,10 +165,12 @@ const makeFollower = (wakingTimeout: Duration.Input) =>
  * waiting rings the doorbell, and every ring starts a timeout that puts the seat back to idle if no turn starts.
  */
 export class SeatFollower extends Context.Service<SeatFollower>()('rigs/daemon/SeatFollower', {
-  make: makeFollower(DEFAULT_WAKING_TIMEOUT),
+  make: makeFollower({ wakingTimeout: DEFAULT_WAKING_TIMEOUT, redeliveryTimeout: DEFAULT_REDELIVERY_TIMEOUT }),
 }) {
-  static readonly layer = Layer.effect(SeatFollower, makeFollower(DEFAULT_WAKING_TIMEOUT));
-  /** The follower with a chosen waking timeout. */
-  static readonly layerWith = (options: { readonly wakingTimeout: Duration.Input }) =>
-    Layer.effect(SeatFollower, makeFollower(options.wakingTimeout));
+  static readonly layer = Layer.effect(
+    SeatFollower,
+    makeFollower({ wakingTimeout: DEFAULT_WAKING_TIMEOUT, redeliveryTimeout: DEFAULT_REDELIVERY_TIMEOUT }),
+  );
+  /** The follower with chosen waking and redelivery timeouts. */
+  static readonly layerWith = (options: Timeouts) => Layer.effect(SeatFollower, makeFollower(options));
 }
