@@ -29,6 +29,7 @@ const TerminalFacts = Schema.Struct({
   state: Schema.String,
   turn: Schema.optional(Schema.Number),
   pid: Schema.optional(Schema.NullOr(Schema.Number)),
+  exit_code: Schema.optional(Schema.NullOr(Schema.Number)),
   status: Schema.optional(Schema.NullOr(Schema.Struct({ state: Schema.String }))),
 });
 
@@ -137,6 +138,7 @@ export const makeHcHost = (options: HcOptions) =>
           turn: facts.turn ?? 0,
           status: facts.status?.state ?? null,
           pid: facts.pid ?? null,
+          exitCode: facts.exit_code ?? null,
         })),
       );
 
