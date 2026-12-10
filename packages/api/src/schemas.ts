@@ -113,6 +113,9 @@ export type StopReply = typeof StopReply.Type;
 export const SessionStartReply = strictReply(Schema.Record(Schema.String, Schema.Never));
 export type SessionStartReply = typeof SessionStartReply.Type;
 
+/** The sender of mail sent from outside a seat (rig send without RIGS_SEAT, and the rig ui page). */
+export const USER_SENDER = 'user';
+
 export const SendRequest = Schema.Struct({
   from: Schema.String,
   to: Schema.String,

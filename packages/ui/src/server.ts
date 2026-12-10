@@ -1,6 +1,7 @@
 import { makeClient, withDaemon } from '@rigs/api/client';
+import { USER_SENDER } from '@rigs/api/schemas';
 import { Effect, Schema } from 'effect';
-import { ConversationResponse, MessagesResponse, SeatsResponse } from './api.ts';
+import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatRequest, SendToSeatResponse } from './api.ts';
 import indexHtml from './page/index.html';
 import { readTranscript } from './transcript.ts';
 
@@ -25,6 +26,27 @@ const decodeParam = (value: string) => {
   } catch {
     return value;
   }
+};
+
+/** Refuses a request that isn't JSON (415) or that comes from another origin (403); undefined when it is fine. */
+const checkRequest = (req: Request) => {
+  const mediaType = (req.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase();
+  if (mediaType !== 'application/json') {
+    return errorResponse(415, 'content type must be application/json');
+  }
+  const origin = req.headers.get('origin');
+  if (origin !== null) {
+    let host: string | undefined;
+    try {
+      host = new URL(origin).host;
+    } catch {
+      host = undefined;
+    }
+    if (host === undefined || host !== req.headers.get('host')) {
+      return errorResponse(403, 'origin not allowed');
+    }
+  }
+  return undefined;
 };
 
 /** Runs a route's effect against the daemon; any failure becomes a JSON error rather than a crash. */
@@ -75,6 +97,24 @@ export const serveUi = (options: { socket: string; port: number }) => {
       '/api/teams/:team/messages': (req) => {
         const team = decodeParam(req.params.team);
         return relay(socket, MessagesResponse, (client) => client.teams.messages({ params: { team } }));
+      },
+      '/api/seats/:seat/messages': {
+        POST: async (req) => {
+          const seat = decodeParam(req.params.seat);
+          const refused = checkRequest(req);
+          if (refused !== undefined) {
+            return refused;
+          }
+          let payload: SendToSeatRequest;
+          try {
+            payload = Schema.decodeUnknownSync(SendToSeatRequest)(await req.json());
+          } catch (error) {
+            return errorResponse(400, error instanceof Error ? error.message : 'invalid request body');
+          }
+          return relay(socket, SendToSeatResponse, (client) =>
+            client.messages.send({ payload: { from: USER_SENDER, to: seat, body: payload.body } }),
+          );
+        },
       },
     },
     fetch: () => errorResponse(404, 'not found'),
