@@ -152,7 +152,7 @@ describe('handlers', () => {
   it.effect('reports a seat blocked at launch as blocked', () => {
     const fake = makeFake('blocked');
     return Effect.gen(function* () {
-      const result = yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      const result = yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' });
       expect(result).toEqual({ seat: 'a', state: 'blocked' });
       expect(fake.launched).toEqual(['a']);
       expect(fake.argvs).toEqual([
@@ -178,7 +178,7 @@ describe('handlers', () => {
     );
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp' }));
+      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp', team: 't' }));
       yield* Effect.sleep('300 millis');
       expect(yield* inbox.seatState('a')).toBe('busy');
       expect(fiber.pollUnsafe()).toBeUndefined();
@@ -190,14 +190,14 @@ describe('handlers', () => {
   it.live('settles a seat from hc status when the first idle event was missed', () => {
     const fake = makeFake('idle', [], Stream.never, undefined, undefined, 10_000);
     return Effect.gen(function* () {
-      expect(yield* startSeat({ seat: 'a', cwd: '/tmp' })).toEqual({ seat: 'a', state: 'idle' });
+      expect(yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' })).toEqual({ seat: 'a', state: 'idle' });
     }).pipe(Effect.provide(fake.layer));
   });
 
   it.live('returns the current state when the seat does not settle in time', () => {
     const fake = makeFake(null, [], undefined, undefined, undefined, 300);
     return Effect.gen(function* () {
-      expect(yield* startSeat({ seat: 'a', cwd: '/tmp' })).toEqual({ seat: 'a', state: 'busy' });
+      expect(yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' })).toEqual({ seat: 'a', state: 'busy' });
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -218,7 +218,7 @@ describe('handlers', () => {
     );
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp' }));
+      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp', team: 't' }));
       yield* Effect.sleep('200 millis');
       yield* sendMessage({ from: 'b', to: 'a', body: 'early' });
       expect(fake.sent).toEqual([]);
@@ -236,7 +236,7 @@ describe('handlers', () => {
     const fake = makeFake(null);
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' });
       expect(yield* sql`SELECT cwd, runtime FROM seats WHERE name = 'a'`).toEqual([
         { cwd: '/tmp', runtime: 'claude-code' },
       ]);
@@ -247,7 +247,7 @@ describe('handlers', () => {
     const fake = makeFake(null);
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' });
       expect(yield* sql`SELECT seat, terminal, ended_at FROM sessions`).toEqual([
         { seat: 'a', terminal: 't7', ended_at: null },
       ]);
@@ -258,7 +258,7 @@ describe('handlers', () => {
     const fake = makeFake(null, [{ _tag: 'TurnStarted' }]);
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' });
       for (let i = 0; i < 50 && (yield* inbox.seatState('a')) !== 'busy'; i += 1) {
         yield* Effect.yieldNow;
       }
@@ -266,7 +266,7 @@ describe('handlers', () => {
     }).pipe(Effect.provide(fake.layer));
   });
 
-  it.live('keeps following events after the seats.start request has finished', () => {
+  it.live('keeps following events after the teams.up request has finished', () => {
     const fake = makeFake(
       null,
       [],
@@ -291,17 +291,17 @@ describe('handlers', () => {
       const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
       const response = yield* Effect.promise(() =>
         web.handler(
-          new Request('http://localhost/seats', {
+          new Request('http://localhost/teams/up', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ seat: 'a', cwd: '/tmp' }),
+            body: JSON.stringify({ team: 't', seats: [{ name: 'a', cwd: '/tmp', guidance: '/g.md' }] }),
           }),
           services,
         ),
       );
       expect(response.status).toBe(200);
       yield* Effect.sleep('400 millis');
-      expect(yield* inbox.seatState('a')).toBe('busy');
+      expect(yield* inbox.seatState('a@t')).toBe('busy');
       yield* Effect.promise(() => web.dispose());
     }).pipe(Effect.provide(fake.layer));
   });
