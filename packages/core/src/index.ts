@@ -3,4 +3,4 @@ export type { ArrivalAction, HoldReason } from './arrival.ts';
 export { MessageState, SeatRuntime, SeatState } from './seat.ts';
 export { Blocked, Finished, Inbox, SeatEvent, SeatNotFound, TurnEnded, TurnStarted } from './inbox/inbox.ts';
 export type { SendResult } from './inbox/inbox.ts';
-export { InboxMigrations, MessageRow, SeatRow } from './inbox/schema.ts';
+export { InboxMigrations, MessageRow, SeatRow, SessionRow } from './inbox/schema.ts';

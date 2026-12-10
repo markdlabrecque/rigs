@@ -10,7 +10,7 @@ import type { SeatRuntime, SeatState } from '../seat.ts';
 export const TurnStarted = Schema.TaggedStruct('TurnStarted', {});
 export const Blocked = Schema.TaggedStruct('Blocked', {});
 export const TurnEnded = Schema.TaggedStruct('TurnEnded', {});
-export const Finished = Schema.TaggedStruct('Finished', {});
+export const Finished = Schema.TaggedStruct('Finished', { exitCode: Schema.NullOr(Schema.Number) });
 export const SeatEvent = Schema.Union([TurnStarted, Blocked, TurnEnded, Finished]);
 export type SeatEvent = typeof SeatEvent.Type;
 
@@ -97,6 +97,14 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       `.pipe(sql.withTransaction);
     });
 
+    /** Opens a session row for a Claude process just launched in `terminal`. */
+    const openSession = Effect.fn('Inbox.openSession')(function* (seat: string, terminal: string) {
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`
+        INSERT INTO sessions (seat, terminal, started_at) VALUES (${seat}, ${terminal}, ${now})
+      `;
+    });
+
     /** Queues a message and decides in the same transaction whether to ring the seat's doorbell. */
     const send = Effect.fn('Inbox.send')(function* (seat: string, sender: string, body: string) {
       const now = yield* Clock.currentTimeMillis;
@@ -143,6 +151,12 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
               return rung;
             }
           }
+        }
+        if (event._tag === 'Finished') {
+          yield* sql`
+            UPDATE sessions SET ended_at = ${now}, exit_code = ${event.exitCode}
+            WHERE seat = ${seat} AND ended_at IS NULL
+          `;
         }
         const next = nextState(event);
         if (row.value.state !== next) {
@@ -221,7 +235,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return row._tag === 'None' ? undefined : row.value.state;
     });
 
-    return { registerSeat, send, seatEvent, wakingTimedOut, takeMail, promptSubmitted, seatState };
+    return { registerSeat, openSession, send, seatEvent, wakingTimedOut, takeMail, promptSubmitted, seatState };
   }),
 }) {
   static readonly layer = Layer.effect(Inbox, Inbox.make);

@@ -27,6 +27,18 @@ export const MessageRow = Schema.Struct({
 });
 export type MessageRow = typeof MessageRow.Type;
 
+/** A row of the `sessions` table: one per Claude process. Times are epoch milliseconds. */
+export const SessionRow = Schema.Struct({
+  id: Schema.Number,
+  seat: Schema.String,
+  claude_session_id: Schema.NullOr(Schema.String),
+  terminal: Schema.String,
+  started_at: Schema.Number,
+  ended_at: Schema.NullOr(Schema.Number),
+  exit_code: Schema.NullOr(Schema.Number),
+});
+export type SessionRow = typeof SessionRow.Type;
+
 const createInbox = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
@@ -68,11 +80,27 @@ const addSeatRecord = Effect.gen(function* () {
   yield* sql`ALTER TABLE seats ADD COLUMN runtime TEXT`;
 });
 
+const createSessions = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TABLE sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      seat TEXT NOT NULL REFERENCES seats (name),
+      claude_session_id TEXT,
+      terminal TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      exit_code INTEGER
+    )
+  `;
+});
+
 /** The inbox migrations by id; exported so a test can stop at an earlier version. */
 export const inboxMigrationRecord = {
   '0001_create_inbox': createInbox,
   '0002_create_stop_blocks': createStopBlocks,
   '0003_seat_record': addSeatRecord,
+  '0004_create_sessions': createSessions,
 };
 
 /** Runs the inbox migrations; provide it above `Inbox.layer` so startup leaves a migrated database. */

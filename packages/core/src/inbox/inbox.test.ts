@@ -17,7 +17,7 @@ const seatRecord = { cwd: '/w', runtime: 'claude-code' } as const;
 const turnStarted: SeatEvent = { _tag: 'TurnStarted' };
 const blocked: SeatEvent = { _tag: 'Blocked' };
 const turnEnded: SeatEvent = { _tag: 'TurnEnded' };
-const finished: SeatEvent = { _tag: 'Finished' };
+const finished: SeatEvent = { _tag: 'Finished', exitCode: 0 };
 
 const prepare = (inbox: Inbox['Service'], state: 'busy' | 'waking' | 'blocked' | 'dead') => {
   switch (state) {
@@ -33,6 +33,26 @@ const prepare = (inbox: Inbox['Service'], state: 'busy' | 'waking' | 'blocked' |
 };
 
 describe('Inbox', () => {
+  it.effect('closes the open session when the seat finishes, once', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* inbox.registerSeat('a', seatRecord);
+      yield* inbox.openSession('a', 't7');
+      const open = yield* sql`SELECT terminal, ended_at, exit_code FROM sessions WHERE seat = 'a'`;
+      expect(open).toEqual([{ terminal: 't7', ended_at: null, exit_code: null }]);
+      yield* inbox.seatEvent('a', { _tag: 'Finished', exitCode: 3 });
+      const closed = yield* sql<{ ended_at: number; exit_code: number }>`
+        SELECT ended_at, exit_code FROM sessions WHERE seat = 'a'
+      `;
+      expect(closed[0]?.exit_code).toBe(3);
+      expect(closed[0]?.ended_at).toBeTypeOf('number');
+      yield* inbox.seatEvent('a', { _tag: 'Finished', exitCode: 9 });
+      expect(yield* sql`SELECT exit_code FROM sessions WHERE seat = 'a'`).toEqual([{ exit_code: 3 }]);
+      expect(yield* inbox.seatState('a')).toBe('dead');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('rings the doorbell for an idle seat and leaves it waking', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
@@ -194,7 +214,7 @@ describe('Inbox', () => {
   it.effect('migrates a phase 1 database without losing rows', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { '0003_seat_record': _latest, ...phase1 } = inboxMigrationRecord;
+      const { '0003_seat_record': _seat, '0004_create_sessions': _sessions, ...phase1 } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(phase1) });
       yield* sql`INSERT INTO seats (name, state, updated_at) VALUES ('old', 'busy', 5)`;
       yield* sql`INSERT INTO messages (seat, sender, body, state, created_at) VALUES ('old', 'x', 'hi', 'queued', 6)`;

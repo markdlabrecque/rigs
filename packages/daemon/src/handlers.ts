@@ -67,11 +67,12 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   const follower = yield* SeatFollower;
   const config = yield* LaunchConfig;
   yield* inbox.registerSeat(request.seat, { cwd: request.cwd, runtime: 'claude-code' });
-  yield* host.launch({
+  const launched = yield* host.launch({
     seat: request.seat,
     cwd: request.cwd,
     argv: claudeCodeArgv({ seat: request.seat, settingsFile: config.settingsFile, env: config.env }),
   });
+  yield* inbox.openSession(request.seat, launched.terminal);
   yield* follower.follow(request.seat);
   const status = yield* host.status(request.seat);
   if (status.status === 'blocked') {

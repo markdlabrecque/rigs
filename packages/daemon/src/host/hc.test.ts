@@ -64,10 +64,14 @@ const argv = ['env', 'X=1', 'prog', '--flag'];
 describe('HcTerminalHost', () => {
   it.effect('says hello, launches with labels and no parent notes, and types without a condition', () =>
     Effect.gen(function* () {
-      const fake = startFake(dir, { 'terminal.get': { state: 'live', turn: 3, pid: 42, status: { state: 'idle' } } });
+      const fake = startFake(dir, {
+        'terminal.run': { address: 't7' },
+        'terminal.get': { state: 'live', turn: 3, pid: 42, status: { state: 'idle' } },
+      });
       yield* Effect.addFinalizer(() => Effect.sync(fake.stop));
       const host = yield* makeHcHost({ socketPath: fake.path });
-      yield* host.launch({ seat: 'dev', cwd: '/work', argv });
+      const launched = yield* host.launch({ seat: 'dev', cwd: '/work', argv });
+      expect(launched).toEqual({ terminal: 't7' });
       yield* host.send('dev', 'You have new messages.');
       const seatStatus = yield* host.status('dev');
       yield* host.kill('dev');
@@ -120,6 +124,8 @@ describe('HcTerminalHost', () => {
         'TurnEnded',
         'Finished',
       ]);
+      expect(events.at(-1)).toEqual({ _tag: 'Finished', exitCode: null });
+      expect(toSeatEvent({ type: 'finished', data: { exit_code: 2 } })).toEqual({ _tag: 'Finished', exitCode: 2 });
       const subscribe = fake.requests.find((r) => r.method === 'events.subscribe');
       expect(subscribe?.params).toEqual({ labels: { 'rigs-seat': 'dev' } });
     }).pipe(Effect.scoped),
