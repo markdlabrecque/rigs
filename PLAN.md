@@ -549,7 +549,8 @@ and failure cases, not code to copy.
   conversation is read from Claude Code's transcript file (path stored from `SessionStart`), never written. Typed
   text reaches a seat as inbox mail. Cut: logins, multi-user, remote access beyond `tailscale serve`, starting
   teams or editing specs from the page, live streaming (poll instead), replacing the terminal. A desktop app is
-  a later phase. The frontend stack is React with TSX, bundled by Bun through the Bun.serve HTML import; no router, state library, component kit or CSS framework.
+  a later phase. The frontend stack is React with TSX, bundled by Bun through the Bun.serve HTML import; no
+  router, state library, component kit or CSS framework.
 - Accounts: launch Claude through a configurable launcher that picks the account from the working folder, so a
   seat's account follows its folder by the same rules as everywhere else.
   A team spec may pin an account (`account: work` or `personal`, passed as `--work` or `--personal`), with an
