@@ -29,7 +29,7 @@ const makeHost = (fates: Map<string, Fate>, later: Map<string, Stream.Stream<Sea
       return Effect.succeed({
         live: fate === 'live',
         turn: 1,
-        status: 'idle',
+        status: 'working',
         pid: 1,
         exitCode: fate === 'finished' ? 3 : null,
       });

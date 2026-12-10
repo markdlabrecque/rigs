@@ -107,15 +107,22 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   });
   yield* inbox.openSession(request.seat, launched.terminal);
   yield* follower.follow(request.seat);
-  const status = yield* host.status(request.seat);
-  if (status.status === 'blocked') {
-    yield* follower.apply(request.seat, { _tag: 'Blocked' });
-  }
   const timeout = config.settleTimeoutMillis ?? DEFAULT_SETTLE_TIMEOUT_MILLIS;
   const started = yield* Clock.currentTimeMillis;
+  // The follower's subscription may not be live yet, so the first turn end can be missed: ask the host as well.
+  const syncFromHost = Effect.gen(function* () {
+    const status = yield* host.status(request.seat);
+    if (status.status === 'blocked') {
+      yield* follower.apply(request.seat, { _tag: 'Blocked' });
+    } else if (status.status === 'idle' || status.status === 'done') {
+      yield* follower.apply(request.seat, { _tag: 'TurnEnded' });
+    }
+  });
+  yield* syncFromHost;
   let state = yield* inbox.seatState(request.seat);
   while (state === 'busy' && (yield* Clock.currentTimeMillis) - started < timeout) {
     yield* Effect.sleep(SETTLE_POLL);
+    yield* syncFromHost;
     state = yield* inbox.seatState(request.seat);
   }
   return { seat: request.seat, state: state ?? ('idle' as const) };

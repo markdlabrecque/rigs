@@ -53,7 +53,7 @@ const registerIdle = (seat: string) =>
   });
 
 const makeFake = (
-  status: string | null,
+  status: string | null | (() => string | null),
   events: ReadonlyArray<SeatEvent> = [],
   stream?: Stream.Stream<SeatEvent>,
   launchEnv: Readonly<Record<string, string | undefined>> = { RIGS_CLAUDE: '/bin/router' },
@@ -73,7 +73,13 @@ const makeFake = (
       }),
     send: (_seat, text) => Effect.sync(() => void sent.push(text)),
     status: (): Effect.Effect<SeatStatus, HostError> =>
-      Effect.succeed({ live: true, turn: 1, status, pid: 1, exitCode: null }),
+      Effect.sync(() => ({
+        live: true,
+        turn: 1,
+        status: typeof status === 'function' ? status() : status,
+        pid: 1,
+        exitCode: null,
+      })),
     events: () => stream ?? Stream.fromIterable(events),
     kill: (seat) => (killError === undefined ? Effect.sync(() => void killed.push(seat)) : Effect.fail(killError)),
   });
@@ -145,10 +151,16 @@ describe('handlers', () => {
   });
 
   it.live('keeps a new seat busy until the first idle, then startSeat returns idle', () => {
+    let turnEnded = false;
     const fake = makeFake(
-      'idle',
+      () => (turnEnded ? 'idle' : 'working'),
       [],
-      Stream.fromEffect(Effect.sleep('600 millis').pipe(Effect.as({ _tag: 'TurnEnded' }))),
+      Stream.fromEffect(
+        Effect.sleep('600 millis').pipe(
+          Effect.tap(() => Effect.sync(() => void (turnEnded = true))),
+          Effect.as({ _tag: 'TurnEnded' }),
+        ),
+      ),
       undefined,
       undefined,
       10_000,
@@ -164,6 +176,13 @@ describe('handlers', () => {
     }).pipe(Effect.provide(fake.layer));
   });
 
+  it.live('settles a seat from hc status when the first idle event was missed', () => {
+    const fake = makeFake('idle', [], Stream.never, undefined, undefined, 10_000);
+    return Effect.gen(function* () {
+      expect(yield* startSeat({ seat: 'a', cwd: '/tmp' })).toEqual({ seat: 'a', state: 'idle' });
+    }).pipe(Effect.provide(fake.layer));
+  });
+
   it.live('returns the current state when the seat does not settle in time', () => {
     const fake = makeFake(null, [], undefined, undefined, undefined, 300);
     return Effect.gen(function* () {
@@ -172,10 +191,16 @@ describe('handlers', () => {
   });
 
   it.live('queues a send made right after launch and rings when the first idle arrives', () => {
+    let turnEnded = false;
     const fake = makeFake(
-      'idle',
+      () => (turnEnded ? 'idle' : 'working'),
       [],
-      Stream.fromEffect(Effect.sleep('600 millis').pipe(Effect.as({ _tag: 'TurnEnded' }))),
+      Stream.fromEffect(
+        Effect.sleep('600 millis').pipe(
+          Effect.tap(() => Effect.sync(() => void (turnEnded = true))),
+          Effect.as({ _tag: 'TurnEnded' }),
+        ),
+      ),
       undefined,
       undefined,
       10_000,
@@ -408,7 +433,7 @@ describe('up', () => {
   });
 
   it.effect('starts every seat as name@team with the account override winning', () => {
-    const fake = makeFake('idle');
+    const fake = makeFake('working');
     return Effect.gen(function* () {
       const result = yield* up(spec);
       expect(result).toEqual({
