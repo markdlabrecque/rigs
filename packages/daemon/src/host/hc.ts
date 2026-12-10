@@ -2,7 +2,6 @@ import { Effect, Layer, Result, Schema, Stream } from 'effect';
 import { Blocked, Finished, TurnEnded, TurnStarted } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
-import { buildLaunchArgv } from './launch.ts';
 import { connect } from './hc-rpc.ts';
 import type { HcConnection } from './hc-rpc.ts';
 import { HostError, TerminalHost } from './terminal-host.ts';
@@ -91,10 +90,6 @@ const withoutRepeats = (events: Stream.Stream<SeatEvent, HostError>): Stream.Str
 
 export interface HcOptions {
   readonly socketPath: string;
-  /** The rigs hook settings file, passed to claude as `--settings`. */
-  readonly settingsFile: string;
-  /** The environment the seat would inherit; its CLAUDE* variables are removed. */
-  readonly env: Readonly<Record<string, string | undefined>>;
 }
 
 const hello = (connection: HcConnection) => connection.call('hello', { generation: 1 });
@@ -112,7 +107,7 @@ export const makeHcHost = (options: HcOptions) =>
     const launch: TerminalHost['Service']['launch'] = (launchOptions) =>
       main
         .call('terminal.run', {
-          argv: buildLaunchArgv({ seat: launchOptions.seat, settingsFile: options.settingsFile, env: options.env }),
+          argv: launchOptions.argv,
           cwd: launchOptions.cwd,
           name: launchOptions.seat,
           labels: { [SEAT_LABEL]: launchOptions.seat },

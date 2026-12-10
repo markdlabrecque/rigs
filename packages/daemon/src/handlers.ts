@@ -9,6 +9,7 @@ import { DOORBELL_LINE, SeatFollower } from './events.ts';
 
 export { DOORBELL_LINE };
 import { TerminalHost } from './host/index.ts';
+import { claudeCodeArgv, LaunchConfig } from './runtime/claude-code.ts';
 
 export const sendMessage = Effect.fn('handlers.send')(function* (request: SendRequest) {
   const inbox = yield* Inbox;
@@ -64,8 +65,13 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   const inbox = yield* Inbox;
   const host = yield* TerminalHost;
   const follower = yield* SeatFollower;
+  const config = yield* LaunchConfig;
   yield* inbox.registerSeat(request.seat, { cwd: request.cwd, runtime: 'claude-code' });
-  yield* host.launch({ seat: request.seat, cwd: request.cwd });
+  yield* host.launch({
+    seat: request.seat,
+    cwd: request.cwd,
+    argv: claudeCodeArgv({ seat: request.seat, settingsFile: config.settingsFile, env: config.env }),
+  });
   yield* follower.follow(request.seat);
   const status = yield* host.status(request.seat);
   if (status.status === 'blocked') {
@@ -89,5 +95,5 @@ const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
   handlers.handle('start', ({ payload }) => startSeat(payload).pipe(Effect.orDie)),
 );
 
-/** The API's handlers. Needs `Inbox`, `TerminalHost` and `SeatFollower`. */
+/** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */
 export const HandlersLive = Layer.mergeAll(MessagesLive, HooksLive, SeatsLive);

@@ -13,6 +13,7 @@ import { Inbox, InboxMigrations } from '@rigs/core';
 import { DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
 import { HandlersLive } from './handlers.ts';
 import { HcTerminalHost, hcSocketPath } from './host/index.ts';
+import { LaunchConfig } from './runtime/claude-code.ts';
 import { writeHookSettings } from './settings.ts';
 
 const env = process.env;
@@ -28,11 +29,13 @@ rmSync(socket, { force: true });
 
 const Database = InboxMigrations.pipe(Layer.provideMerge(SqliteClient.layer({ filename: join(stateDir, 'rigs.db') })));
 const InboxLive = Inbox.layer.pipe(Layer.provideMerge(Database));
-const HostLive = HcTerminalHost({ socketPath: hcSocketPath(hcEnv), settingsFile, env: hcEnv });
+const HostLive = HcTerminalHost({ socketPath: hcSocketPath(hcEnv) });
 const wakingMs = Number(env['RIGS_WAKING_TIMEOUT_MS']);
 const FollowerLive = SeatFollower.layerWith({
   wakingTimeout: Number.isFinite(wakingMs) && wakingMs > 0 ? wakingMs : DEFAULT_WAKING_TIMEOUT,
-}).pipe(Layer.provideMerge(Layer.mergeAll(InboxLive, HostLive)));
+}).pipe(
+  Layer.provideMerge(Layer.mergeAll(InboxLive, HostLive, Layer.succeed(LaunchConfig, { settingsFile, env: hcEnv }))),
+);
 
 const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
 

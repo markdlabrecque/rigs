@@ -14,6 +14,7 @@ import { SeatFollower } from './events.ts';
 import { DOORBELL_LINE, HandlersLive, postToolUse, promptSubmit, sendMessage, startSeat, stop } from './handlers.ts';
 import { TerminalHost } from './host/index.ts';
 import type { HostError, SeatStatus } from './host/index.ts';
+import { LaunchConfig } from './runtime/claude-code.ts';
 import { hookSettings } from './settings.ts';
 
 const seatRecord = { cwd: '/w', runtime: 'claude-code' } as const;
@@ -33,8 +34,13 @@ const stopInput = { ...toolInput, hook_event_name: 'Stop' as const, stop_hook_ac
 const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], stream?: Stream.Stream<SeatEvent>) => {
   const sent: Array<string> = [];
   const launched: Array<string> = [];
+  const argvs: Array<ReadonlyArray<string>> = [];
   const host = TerminalHost.of({
-    launch: (options) => Effect.sync(() => void launched.push(options.seat)),
+    launch: (options) =>
+      Effect.sync(() => {
+        launched.push(options.seat);
+        argvs.push(options.argv);
+      }),
     send: (_seat, text) => Effect.sync(() => void sent.push(text)),
     status: (): Effect.Effect<SeatStatus, HostError> => Effect.succeed({ live: true, turn: 1, status, pid: 1 }),
     events: () => stream ?? Stream.fromIterable(events),
@@ -42,11 +48,12 @@ const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], 
   });
   const layer = SeatFollower.layer.pipe(
     Layer.provideMerge(Layer.succeed(TerminalHost, host)),
+    Layer.provideMerge(Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: { RIGS_CLAUDE: '/bin/router' } })),
     Layer.provideMerge(Inbox.layer),
     Layer.provideMerge(InboxMigrations),
     Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' })),
   );
-  return { sent, launched, layer };
+  return { sent, launched, argvs, layer };
 };
 
 describe('handlers', () => {
@@ -102,6 +109,7 @@ describe('handlers', () => {
       const result = yield* startSeat({ seat: 'a', cwd: '/tmp' });
       expect(result).toEqual({ seat: 'a', state: 'blocked' });
       expect(fake.launched).toEqual(['a']);
+      expect(fake.argvs).toEqual([['env', 'RIGS_SEAT=a', '/bin/router', '--settings', '/s.json']]);
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -142,6 +150,7 @@ describe('handlers', () => {
       const services = Context.make(Inbox, inbox).pipe(
         Context.add(TerminalHost, host),
         Context.add(SeatFollower, follower),
+        Context.add(LaunchConfig, { settingsFile: '/s.json', env: {} }),
       );
       const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
       const response = yield* Effect.promise(() =>
