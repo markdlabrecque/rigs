@@ -137,7 +137,7 @@ await h.main(async () => {
   await h.run(['pkill', '-KILL', '-P', String(pid)], { allowFail: true });
   await h.run(['kill', '-KILL', String(pid)], { allowFail: true });
   await h.until('hc to report the seat finished', 60_000, async () =>
-    (await hcState()).state === 'live' ? undefined : true,
+    (await hcState()) === 'live' ? undefined : true,
   );
   log(`rig daemon stop: ${await rig('daemon', 'stop')}`);
   log(`rig daemon start: ${await rig('daemon', 'start')}`);
