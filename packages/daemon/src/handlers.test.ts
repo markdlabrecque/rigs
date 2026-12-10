@@ -444,9 +444,9 @@ describe('turn-end delivery', () => {
   });
 });
 
-const startInput = (id: string, source: string) => ({
+const startInput = (id: string, source: string, transcriptPath = '/t') => ({
   session_id: id,
-  transcript_path: '/t',
+  transcript_path: transcriptPath,
   cwd: '/w',
   hook_event_name: 'SessionStart' as const,
   source,
@@ -461,9 +461,13 @@ describe('sessionStart', () => {
       yield* registerIdle('a');
       yield* inbox.openSession('a', 't7');
       expect(yield* sessionStart('a', startInput('c1', 'startup'))).toEqual({});
-      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c1' }]);
-      yield* sessionStart('a', startInput('c2', 'clear'));
-      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c2' }]);
+      expect(yield* sql`SELECT claude_session_id, transcript_path FROM sessions`).toEqual([
+        { claude_session_id: 'c1', transcript_path: '/t' },
+      ]);
+      yield* sessionStart('a', startInput('c2', 'clear', '/t2'));
+      expect(yield* sql`SELECT claude_session_id, transcript_path FROM sessions`).toEqual([
+        { claude_session_id: 'c2', transcript_path: '/t2' },
+      ]);
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -493,7 +497,7 @@ const sessionFor = (seat: string, id: string | undefined) =>
     const inbox = yield* Inbox;
     yield* inbox.openSession(seat, 'term');
     if (id !== undefined) {
-      yield* inbox.recordSessionId(seat, id);
+      yield* inbox.recordSession(seat, id, '/t');
     }
     yield* inbox.seatEvent(seat, { _tag: 'Finished', exitCode: 1 });
   });
@@ -739,8 +743,11 @@ describe('down and ps', () => {
       const inbox = yield* Inbox;
       yield* inbox.registerSeat('a@t', { ...seatIn('t'), guidance: 'be kind' });
       yield* inbox.registerSeat('solo', seatIn(undefined));
-      expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind' });
-      expect(yield* seatGuidance('solo')).toEqual({ seat: 'solo', guidance: null });
+      expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind', transcript_path: null });
+      expect(yield* seatGuidance('solo')).toEqual({ seat: 'solo', guidance: null, transcript_path: null });
+      yield* inbox.openSession('a@t', 't7');
+      yield* sessionStart('a@t', startInput('c1', 'startup', '/x.jsonl'));
+      expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind', transcript_path: '/x.jsonl' });
       expect(yield* Effect.flip(seatGuidance('nope'))).toMatchObject({ _tag: 'SeatNotFound', seat: 'nope' });
     }).pipe(Effect.provide(fake.layer));
   });

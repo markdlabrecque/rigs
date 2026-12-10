@@ -203,7 +203,11 @@ export const PsResponse = Schema.Struct({
 export type PsResponse = typeof PsResponse.Type;
 
 /** A seat's stored guidance; null when the seat has none. */
-export const SeatGuidanceResponse = Schema.Struct({ seat: Schema.String, guidance: Schema.NullOr(Schema.String) });
+export const SeatGuidanceResponse = Schema.Struct({
+  seat: Schema.String,
+  guidance: Schema.NullOr(Schema.String),
+  transcript_path: Schema.NullOr(Schema.String),
+});
 export type SeatGuidanceResponse = typeof SeatGuidanceResponse.Type;
 
 /** The seat is not registered. */

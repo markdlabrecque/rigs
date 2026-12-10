@@ -148,6 +148,14 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
         WHERE seat = ${seat} AND claude_session_id IS NOT NULL ORDER BY id DESC LIMIT 1
       `,
     });
+    const latestSessionWithTranscript = SqlSchema.findOneOption({
+      Request: Schema.String,
+      Result: Schema.Struct({ transcript_path: Schema.String }),
+      execute: (seat) => sql`
+        SELECT transcript_path FROM sessions
+        WHERE seat = ${seat} AND transcript_path IS NOT NULL ORDER BY id DESC LIMIT 1
+      `,
+    });
 
     const setState = (name: string, state: SeatState, now: number) =>
       sql`UPDATE seats SET state = ${state}, updated_at = ${now} WHERE name = ${name}`;
@@ -182,10 +190,14 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       `;
     });
 
-    /** Sets the Claude session id on the seat's open session, replacing an older one. Returns whether a row changed. */
-    const recordSessionId = Effect.fn('Inbox.recordSessionId')(function* (seat: string, sessionId: string) {
+    /** Sets the Claude session id and transcript path on the seat's open session, replacing older ones. Returns whether a row changed. */
+    const recordSession = Effect.fn('Inbox.recordSession')(function* (
+      seat: string,
+      sessionId: string,
+      transcriptPath: string,
+    ) {
       const changed = yield* sql<{ id: number }>`
-        UPDATE sessions SET claude_session_id = ${sessionId}
+        UPDATE sessions SET claude_session_id = ${sessionId}, transcript_path = ${transcriptPath}
         WHERE seat = ${seat} AND ended_at IS NULL
         RETURNING id
       `;
@@ -442,7 +454,14 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return withId._tag === 'None' ? undefined : withId.value.claude_session_id;
     });
 
+    /** The transcript path of the seat's newest session that has one. */
+    const latestTranscriptPath = Effect.fn('Inbox.latestTranscriptPath')(function* (seat: string) {
+      const row = yield* latestSessionWithTranscript(seat);
+      return row._tag === 'None' ? undefined : row.value.transcript_path;
+    });
+
     return {
+      latestTranscriptPath,
       resumeSessionId,
       seatsOfTeam,
       messageCounts,
@@ -451,7 +470,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       seat,
       registerSeat,
       openSession,
-      recordSessionId,
+      recordSession,
       send,
       requeueStale,
       seatEvent,

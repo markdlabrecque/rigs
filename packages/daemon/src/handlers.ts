@@ -113,7 +113,7 @@ export const stop = Effect.fn('handlers.stop')(function* (seat: string, input: S
 /** Records the Claude session id on the seat's open session. A seat with no open session is logged and ignored. */
 export const sessionStart = Effect.fn('handlers.sessionStart')(function* (seat: string, input: SessionStartInput) {
   const inbox = yield* Inbox;
-  const recorded = yield* inbox.recordSessionId(seat, input.session_id);
+  const recorded = yield* inbox.recordSession(seat, input.session_id, input.transcript_path);
   if (!recorded) {
     yield* Effect.logWarning(`SessionStart for ${seat} ignored: no open session`);
   }
@@ -345,7 +345,8 @@ export const seatGuidance = Effect.fn('handlers.seatGuidance')(function* (seat: 
   if (row === undefined) {
     return yield* new SeatNotFound({ seat });
   }
-  return { seat: row.name, guidance: row.guidance };
+  const transcriptPath = yield* inbox.latestTranscriptPath(seat);
+  return { seat: row.name, guidance: row.guidance, transcript_path: transcriptPath ?? null };
 });
 
 // Errors the API does not declare (unknown seat, host or database failures) become 500s.
