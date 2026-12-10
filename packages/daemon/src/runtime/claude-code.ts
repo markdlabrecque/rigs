@@ -33,6 +33,8 @@ export interface LaunchConfigShape {
   readonly settingsFile: string;
   /** The environment the seat would inherit; its CLAUDE* variables are removed. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** How long `startSeat` waits for a new seat to settle (leave busy), in ms. Default 120000. */
+  readonly settleTimeoutMillis?: number;
 }
 
 /** What the daemon needs, besides the seat, to build a claude-code launch argv. */

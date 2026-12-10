@@ -1,5 +1,5 @@
 import { HttpApiBuilder } from 'effect/http-api';
-import { Effect, Layer } from 'effect';
+import { Clock, Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
 import { AccountNeedsLauncher, TeamRunning } from '@rigs/api/schemas';
 import type {
@@ -76,9 +76,13 @@ export const sessionStart = Effect.fn('handlers.sessionStart')(function* (seat: 
   return {};
 });
 
+export const DEFAULT_SETTLE_TIMEOUT_MILLIS = 120_000;
+const SETTLE_POLL = '250 millis';
+
 /**
- * Registers the seat, launches it and starts following its events. A seat that is already blocked at launch (the
- * trust dialog) is reported as blocked; the daemon does not wait for it.
+ * Registers the seat (busy), launches it, starts following its events and waits until it has settled: hc's first
+ * idle or done moves it out of busy. Returns the settled state (idle, waking, blocked or dead), or the current state
+ * on timeout. It never waits for a blocked seat to be unblocked.
  */
 export const startSeat = Effect.fn('handlers.startSeat')(function* (request: StartSeatRequest) {
   const inbox = yield* Inbox;
@@ -107,7 +111,13 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   if (status.status === 'blocked') {
     yield* follower.apply(request.seat, { _tag: 'Blocked' });
   }
-  const state = yield* inbox.seatState(request.seat);
+  const timeout = config.settleTimeoutMillis ?? DEFAULT_SETTLE_TIMEOUT_MILLIS;
+  const started = yield* Clock.currentTimeMillis;
+  let state = yield* inbox.seatState(request.seat);
+  while (state === 'busy' && (yield* Clock.currentTimeMillis) - started < timeout) {
+    yield* Effect.sleep(SETTLE_POLL);
+    state = yield* inbox.seatState(request.seat);
+  }
   return { seat: request.seat, state: state ?? ('idle' as const) };
 });
 

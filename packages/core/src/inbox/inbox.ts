@@ -102,7 +102,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     const setState = (name: string, state: SeatState, now: number) =>
       sql`UPDATE seats SET state = ${state}, updated_at = ${now} WHERE name = ${name}`;
 
-    /** Adds a seat as idle, or puts an existing one back to idle. */
+    /** Adds a seat as busy (just launched, not yet settled), or puts an existing one back to busy. */
     const registerSeat = Effect.fn('Inbox.registerSeat')(function* (
       name: string,
       record: {
@@ -115,9 +115,9 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       const now = yield* Clock.currentTimeMillis;
       yield* sql`
         INSERT INTO seats (name, state, updated_at, cwd, runtime, team, account)
-        VALUES (${name}, 'idle', ${now}, ${record.cwd}, ${record.runtime}, ${record.team ?? null}, ${record.account ?? null})
+        VALUES (${name}, 'busy', ${now}, ${record.cwd}, ${record.runtime}, ${record.team ?? null}, ${record.account ?? null})
         ON CONFLICT (name) DO UPDATE SET
-          state = 'idle', updated_at = excluded.updated_at, cwd = excluded.cwd, runtime = excluded.runtime,
+          state = 'busy', updated_at = excluded.updated_at, cwd = excluded.cwd, runtime = excluded.runtime,
           team = COALESCE(excluded.team, team), account = COALESCE(excluded.account, account)
       `.pipe(sql.withTransaction);
     });

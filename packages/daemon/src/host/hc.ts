@@ -7,7 +7,7 @@ import type { HcConnection } from './hc-rpc.ts';
 import { HostError, TerminalHost } from './terminal-host.ts';
 import type { SeatStatus } from './terminal-host.ts';
 
-/** Every seat's terminal carries this label, set to the seat name, so a subscription can find it. */
+/** Every seat's terminal carries this label, set to the seat's hc name, so a subscription can find it. */
 export const SEAT_LABEL = 'rigs-seat';
 
 /** hc names allow no `@`, so a seat address `name@team` goes to hc as `name.team`. */

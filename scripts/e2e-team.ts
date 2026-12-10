@@ -10,10 +10,12 @@
  *   RIGS_E2E_TRUSTED_DIR   a folder already trusted in the seat's account (default: this repository).
  *
  * It checks that:
- *   1. `rig daemon start`, then `rig up` on a two-seat spec in the trusted folder, then `rig ps` shows both idle,
+ *   1. `rig daemon start`, then `rig up` on a two-seat spec in the trusted folder, then `rig ps` shows both idle
+ *      with no waiting,
  *   2. `rig send` from one seat (RIGS_SEAT set to its address) to the other is delivered,
  *   3. `rig down` stops both and `rig ps` shows them dead, and `rig daemon stop` ends the daemon,
- *   4. `rig up` on a spec with a seat in an untrusted folder ends with the seat blocked in `rig ps`, not a hang.
+ *   4. `rig up` on a spec with a seat in an untrusted folder exits non-zero, reports the seat blocked, and `rig ps`
+ *      shows it blocked.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,13 +85,12 @@ const teamCase = async () => {
   log(`rig up: ${up.out} ${up.err}`);
   h.check(up.code === 0, 'rig up exits 0 for a team in the trusted folder');
 
-  await h.until('both seats to show idle in rig ps', 120_000, async () =>
-    (await hasState(seatA, 'idle')) && (await hasState(seatB, 'idle')) ? true : undefined,
+  // rig up waits for each seat to settle, so ps already shows both idle and a send is delivered at once.
+  const listing = await rig(['ps']);
+  h.check(
+    (await hasState(seatA, 'idle')) && (await hasState(seatB, 'idle')),
+    `rig ps shows both seats idle right after rig up (${listing.out.replaceAll('\n', ' | ')})`,
   );
-  h.check(true, 'rig ps shows both seats idle');
-  // rig ps shows the daemon's view; wait until Claude Code itself is waiting for input before sending.
-  await h.waitReady(hcName(seatA));
-  await h.waitReady(hcName(seatB));
 
   const marker = `TEAM${Math.floor(Math.random() * 1e9)}`;
   const sent = await rig(['send', seatB, `Reply with one line and nothing else: ${marker}`], { RIGS_SEAT: seatA });
@@ -126,11 +127,9 @@ const untrustedCase = async () => {
   h.trackSeat('gate.locked');
   const up = await rig(['up', spec]);
   log(`rig up (untrusted): exit ${up.code} ${up.out} ${up.err}`);
-  // Right after launch the trust dialog may not be up yet, so rig up can still say idle; the follower marks it blocked.
-  await h.until('the untrusted seat to show blocked in rig ps', 60_000, async () =>
-    (await hasState('gate@locked', 'blocked')) ? true : undefined,
-  );
-  h.check(true, 'an untrusted folder shows the seat blocked in rig ps, not a hang');
+  h.check(up.code !== 0, 'rig up exits non-zero for a seat in an untrusted folder');
+  h.check(up.out.includes('blocked') || up.err.includes('blocked'), 'rig up reports the seat blocked');
+  h.check(await hasState('gate@locked', 'blocked'), 'rig ps shows the untrusted seat blocked');
   await rig(['down', 'locked']);
   await rig(['daemon', 'stop']);
 };
