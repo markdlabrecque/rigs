@@ -62,8 +62,20 @@ describe('loadTeamSpec', () => {
     expect(err.message).toContain('lead.md');
   });
 
-  it('rejects "@" in names and duplicate seat names', async () => {
-    expect((await failure(setup(valid.replace('demo', 'de@mo')))).message).toContain('@');
+  it('rejects names hc cannot take', async () => {
+    for (const bad of ['de@mo', 'de.mo', 'Demo', '-demo']) {
+      expect((await failure(setup(valid.replace('demo', bad)))).message).toContain('a-z 0-9');
+    }
+    expect((await failure(setup(valid.replace('name: dev', 'name: d.v')))).message).toContain('a-z 0-9');
+  });
+
+  it('rejects a seat address longer than 32 characters', async () => {
+    const long = 'x'.repeat(30);
+    const err = await failure(setup(valid.replace('name: dev', `name: ${long}`)));
+    expect(err.message).toContain('longer than 32');
+  });
+
+  it('rejects duplicate seat names', async () => {
     expect((await failure(setup(valid.replace('name: dev', 'name: lead')))).message).toContain('unique');
   });
 

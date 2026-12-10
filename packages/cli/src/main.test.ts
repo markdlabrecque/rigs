@@ -250,7 +250,7 @@ describe('rig up, down, ps', () => {
     writeFileSync(hc, '#!/bin/sh\necho "$HC_SESSION $@"\nexit 7\n');
     chmodSync(hc, 0o755);
     const result = await runRig(['attach', 'a@t'], { PATH: `${bin}:${process.env['PATH'] ?? ''}` });
-    expect(result.stdout).toBe('rigs attach a@t\n');
+    expect(result.stdout).toBe('rigs attach a.t\n');
     expect(result.code).toBe(7);
   });
 

@@ -7,7 +7,12 @@ import { Data, Effect, Schema } from 'effect';
 export const Account = Schema.Literals(['work', 'personal']);
 export type Account = typeof Account.Type;
 
-const Name = Schema.String.check(Schema.isNonEmpty(), Schema.isPattern(/^[^@]*$/, { message: 'must not contain "@"' }));
+// hc's name characters without the dot, which stands in for the "@" of a seat address.
+const Name = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9_-]*$/, {
+    message: 'must use only a-z 0-9 - _, starting with a letter or digit',
+  }),
+);
 
 export const SeatSpec = Schema.Struct({
   name: Name,
@@ -29,11 +34,22 @@ const uniqueSeatNames = Schema.makeFilter<ReadonlyArray<SeatSpec>>((seats) => {
   return undefined;
 });
 
+const MAX_ADDRESS = 32;
+
 export const TeamSpec = Schema.Struct({
   team: Name,
   account: Schema.optionalKey(Account),
   seats: Schema.Array(SeatSpec).check(Schema.isNonEmpty(), uniqueSeatNames),
-});
+}).check(
+  Schema.makeFilter<{ readonly team: string; readonly seats: ReadonlyArray<SeatSpec> }>((spec) => {
+    for (const seat of spec.seats) {
+      if (seat.name.length + 1 + spec.team.length > MAX_ADDRESS) {
+        return `seat "${seat.name}@${spec.team}" is longer than ${MAX_ADDRESS} characters: shorten the seat or team name`;
+      }
+    }
+    return undefined;
+  }),
+);
 export type TeamSpec = typeof TeamSpec.Type;
 
 export class TeamSpecError extends Data.TaggedError('TeamSpecError')<{ readonly message: string }> {}
