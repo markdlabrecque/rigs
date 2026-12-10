@@ -101,6 +101,7 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
     argv: claudeCodeArgv({
       seat: request.seat,
       settingsFile: config.settingsFile,
+      socket: config.socket,
       env: config.env,
       account: request.account,
     }),

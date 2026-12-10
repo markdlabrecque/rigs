@@ -86,7 +86,13 @@ const makeFake = (
   const layer = SeatFollower.layer.pipe(
     Layer.provideMerge(Layer.succeed(TerminalHost, host)),
     Layer.provideMerge(
-      Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: launchEnv, settleTimeoutMillis: settleMillis }),
+      Layer.succeed(LaunchConfig, {
+        settingsFile: '/s.json',
+        socket: '/r.sock',
+        rigPath: '/bin/rig',
+        env: launchEnv,
+        settleTimeoutMillis: settleMillis,
+      }),
     ),
     Layer.provideMerge(Inbox.layer),
     Layer.provideMerge(InboxMigrations),
@@ -146,7 +152,9 @@ describe('handlers', () => {
       const result = yield* startSeat({ seat: 'a', cwd: '/tmp' });
       expect(result).toEqual({ seat: 'a', state: 'blocked' });
       expect(fake.launched).toEqual(['a']);
-      expect(fake.argvs).toEqual([['env', 'RIGS_SEAT=a', '/bin/router', '--settings', '/s.json']]);
+      expect(fake.argvs).toEqual([
+        ['env', 'RIGS_SEAT=a', 'RIGS_SOCKET=/r.sock', '/bin/router', '--settings', '/s.json'],
+      ]);
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -269,7 +277,13 @@ describe('handlers', () => {
       const services = Context.make(Inbox, inbox).pipe(
         Context.add(TerminalHost, host),
         Context.add(SeatFollower, follower),
-        Context.add(LaunchConfig, { settingsFile: '/s.json', env: {}, settleTimeoutMillis: 0 }),
+        Context.add(LaunchConfig, {
+          settingsFile: '/s.json',
+          socket: '/r.sock',
+          rigPath: '/bin/rig',
+          env: {},
+          settleTimeoutMillis: 0,
+        }),
       );
       const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
       const response = yield* Effect.promise(() =>
@@ -401,7 +415,7 @@ describe('sessionStart', () => {
 
 describe('hookSettings', () => {
   it('runs rig-hook for UserPromptSubmit with the socket', () => {
-    const settings = hookSettings({ hookBinary: 'rig-hook', socket: '/run/rigs.sock' });
+    const settings = hookSettings({ hookBinary: 'rig-hook', rigPath: '/bin/rig', socket: '/run/rigs.sock' });
     expect(settings.hooks.UserPromptSubmit[0]?.hooks[0]?.command).toBe(
       "RIGS_SOCKET='/run/rigs.sock' 'rig-hook' prompt-submit",
     );
@@ -445,8 +459,8 @@ describe('up', () => {
       });
       expect(fake.launched).toEqual(['a@t', 'b@t']);
       expect(fake.argvs).toEqual([
-        ['env', 'RIGS_SEAT=a@t', '/bin/router', '--work', '--settings', '/s.json'],
-        ['env', 'RIGS_SEAT=b@t', '/bin/router', '--personal', '--settings', '/s.json'],
+        ['env', 'RIGS_SEAT=a@t', 'RIGS_SOCKET=/r.sock', '/bin/router', '--work', '--settings', '/s.json'],
+        ['env', 'RIGS_SEAT=b@t', 'RIGS_SOCKET=/r.sock', '/bin/router', '--personal', '--settings', '/s.json'],
       ]);
       const rows = yield* (yield* Inbox).seatsOfTeam('t');
       expect(rows.map((row) => [row.name, row.account])).toEqual([

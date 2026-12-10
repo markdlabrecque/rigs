@@ -6,7 +6,7 @@ const env = { CLAUDE_CONFIG_DIR: '/x', CLAUDECODE: '1', HOME: '/home/a', RIGS_CL
 
 describe('claudeCodeArgv', () => {
   it('removes every CLAUDE* variable and keeps the rest', () => {
-    const argv = claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', env });
+    const argv = claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', socket: '/run/r.sock', env });
     expect(argv).toEqual([
       'env',
       '-u',
@@ -14,6 +14,7 @@ describe('claudeCodeArgv', () => {
       '-u',
       'CLAUDE_CONFIG_DIR',
       'RIGS_SEAT=dev',
+      'RIGS_SOCKET=/run/r.sock',
       '/bin/router',
       '--settings',
       '/s.json',
@@ -22,9 +23,10 @@ describe('claudeCodeArgv', () => {
   });
 
   it('defaults the launcher to claude', () => {
-    expect(claudeCodeArgv({ seat: 'a', settingsFile: 's', env: {} })).toEqual([
+    expect(claudeCodeArgv({ seat: 'a', settingsFile: 's', socket: '/k', env: {} })).toEqual([
       'env',
       'RIGS_SEAT=a',
+      'RIGS_SOCKET=/k',
       'claude',
       '--settings',
       's',
@@ -32,13 +34,16 @@ describe('claudeCodeArgv', () => {
   });
 
   it('passes --work after the launcher for a work-pinned seat and still removes CLAUDE* variables', () => {
-    expect(claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', env, account: 'work' })).toEqual([
+    expect(
+      claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', socket: '/run/r.sock', env, account: 'work' }),
+    ).toEqual([
       'env',
       '-u',
       'CLAUDECODE',
       '-u',
       'CLAUDE_CONFIG_DIR',
       'RIGS_SEAT=dev',
+      'RIGS_SOCKET=/run/r.sock',
       '/bin/router',
       '--work',
       '--settings',
@@ -47,13 +52,16 @@ describe('claudeCodeArgv', () => {
   });
 
   it('passes --personal after the launcher for a personal-pinned seat and still removes CLAUDE* variables', () => {
-    expect(claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', env, account: 'personal' })).toEqual([
+    expect(
+      claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', socket: '/run/r.sock', env, account: 'personal' }),
+    ).toEqual([
       'env',
       '-u',
       'CLAUDECODE',
       '-u',
       'CLAUDE_CONFIG_DIR',
       'RIGS_SEAT=dev',
+      'RIGS_SOCKET=/run/r.sock',
       '/bin/router',
       '--personal',
       '--settings',
@@ -62,7 +70,7 @@ describe('claudeCodeArgv', () => {
   });
 
   it('adds no account flag for an unpinned seat', () => {
-    const argv = claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', env });
+    const argv = claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', socket: '/run/r.sock', env });
     expect(argv).not.toContain('--work');
     expect(argv).not.toContain('--personal');
   });

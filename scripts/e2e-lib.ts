@@ -77,6 +77,7 @@ export const makeHarness = (options: {
   env['RIGS_SOCKET'] = socket;
   env['RIGS_STATE_DIR'] = stateDir;
   env['RIG_HOOK'] = hookBinary;
+  env['RIG_BIN'] = rigBinary;
   env['RIGS_DAEMON'] = daemonBinary;
 
   const run = async (cmd: ReadonlyArray<string>, runOptions: { cwd?: string; allowFail?: boolean } = {}) => {
