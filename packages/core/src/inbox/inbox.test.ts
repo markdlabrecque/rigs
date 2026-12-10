@@ -19,6 +19,10 @@ const blocked: SeatEvent = { _tag: 'Blocked' };
 const turnEnded: SeatEvent = { _tag: 'TurnEnded' };
 const finished: SeatEvent = { _tag: 'Finished', exitCode: 0 };
 
+/** Registers a seat, which starts busy, and settles it to idle as hc's first idle event does. */
+const registerIdle = (inbox: Inbox['Service'], name: string) =>
+  inbox.registerSeat(name, seatRecord).pipe(Effect.andThen(inbox.seatEvent(name, turnEnded)));
+
 const prepare = (inbox: Inbox['Service'], state: 'busy' | 'waking' | 'blocked' | 'dead') => {
   switch (state) {
     case 'busy':
@@ -33,11 +37,25 @@ const prepare = (inbox: Inbox['Service'], state: 'busy' | 'waking' | 'blocked' |
 };
 
 describe('Inbox', () => {
+  it.effect('registers a seat as busy, holds mail, and rings on the first turn end', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a', seatRecord);
+      expect(yield* inbox.seatState('a')).toBe('busy');
+      const sent = yield* inbox.send('a', 'b', 'hi');
+      expect(sent.action).toEqual({ _tag: 'Hold', reason: 'busy' });
+      const ended = yield* inbox.seatEvent('a', turnEnded);
+      expect(ended.action).toEqual({ _tag: 'RingDoorbell', nextSeatState: 'waking' });
+      yield* inbox.registerSeat('a', seatRecord);
+      expect(yield* inbox.seatState('a')).toBe('busy');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('closes the open session when the seat finishes, once', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
       const sql = yield* SqlClient.SqlClient;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* inbox.openSession('a', 't7');
       const open = yield* sql`SELECT terminal, ended_at, exit_code FROM sessions WHERE seat = 'a'`;
       expect(open).toEqual([{ terminal: 't7', ended_at: null, exit_code: null }]);
@@ -57,7 +75,7 @@ describe('Inbox', () => {
     Effect.gen(function* () {
       const inbox = yield* Inbox;
       const sql = yield* SqlClient.SqlClient;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       expect(yield* inbox.recordSessionId('a', 'c1')).toBe(false);
       yield* inbox.openSession('a', 't7');
       expect(yield* inbox.recordSessionId('a', 'c1')).toBe(true);
@@ -71,7 +89,7 @@ describe('Inbox', () => {
   it.effect('rings the doorbell for an idle seat and leaves it waking', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       const result = yield* inbox.send('a', 'b', 'hi');
       expect(result.action).toEqual({ _tag: 'RingDoorbell', nextSeatState: 'waking' });
       expect(yield* inbox.seatState('a')).toBe('waking');
@@ -81,7 +99,7 @@ describe('Inbox', () => {
   it.effect.each(['busy', 'waking', 'blocked', 'dead'] as const)('holds mail for a %s seat', (state) =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* prepare(inbox, state);
       const result = yield* inbox.send('a', 'b', 'second');
       expect(result.action).toEqual({ _tag: 'Hold', reason: state });
@@ -100,7 +118,7 @@ describe('Inbox', () => {
   it.effect('maps each hc event to a seat state', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* inbox.send('a', 'b', 'hi');
       expect(yield* inbox.seatState('a')).toBe('waking');
       expect((yield* inbox.seatEvent('a', turnStarted)).state).toBe('busy');
@@ -116,7 +134,7 @@ describe('Inbox', () => {
   it.effect('treats a duplicate turn end as a no-op', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* inbox.seatEvent('a', turnStarted);
       yield* inbox.seatEvent('a', turnEnded);
       yield* inbox.seatEvent('a', turnEnded);
@@ -127,7 +145,7 @@ describe('Inbox', () => {
   it.effect('keeps a waking seat waking on a repeated turn end', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       const rung = yield* inbox.send('a', 'b', 'first');
       expect(rung.action._tag).toBe('RingDoorbell');
       expect((yield* inbox.seatEvent('a', turnEnded)).state).toBe('waking');
@@ -140,7 +158,7 @@ describe('Inbox', () => {
   it.effect('promptSubmitted returns waiting mail once and keeps the seat state', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* inbox.send('a', 'b', 'one');
       yield* inbox.send('a', 'c', 'two');
       const first = yield* inbox.promptSubmitted('a');
@@ -159,7 +177,7 @@ describe('Inbox', () => {
   it.effect('rings the doorbell once on a turn end with mail waiting', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* inbox.seatEvent('a', turnStarted);
       yield* inbox.send('a', 'b', 'hi');
       const ended = yield* inbox.seatEvent('a', turnEnded);
@@ -172,7 +190,7 @@ describe('Inbox', () => {
   it.effect('takeMail delivers without changing state', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* inbox.seatEvent('a', turnStarted);
       yield* inbox.send('a', 'b', 'one');
       const got = yield* inbox.takeMail('a', { kind: 'PostToolUse', promptId: 'p' });
@@ -186,7 +204,7 @@ describe('Inbox', () => {
   it.effect('Stop stops blocking past the cap for the same prompt', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* inbox.seatEvent('a', turnStarted);
       for (let i = 0; i < STOP_BLOCK_CAP; i++) {
         yield* inbox.send('a', 'b', `m${i}`);
@@ -203,7 +221,7 @@ describe('Inbox', () => {
   it.effect('wakingTimedOut only moves a waking seat to idle', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       expect(yield* inbox.wakingTimedOut('a')).toBe(false);
       yield* inbox.send('a', 'b', 'hi');
       expect(yield* inbox.wakingTimedOut('a')).toBe(true);
@@ -218,7 +236,7 @@ describe('Inbox', () => {
     Effect.gen(function* () {
       const inbox = yield* Inbox;
       const sql = yield* SqlClient.SqlClient;
-      yield* inbox.registerSeat('a', seatRecord);
+      yield* registerIdle(inbox, 'a');
       yield* inbox.registerSeat('a', { cwd: '/other', runtime: 'claude-code' });
       expect(yield* sql`SELECT cwd, runtime FROM seats WHERE name = 'a'`).toEqual([
         { cwd: '/other', runtime: 'claude-code' },
@@ -226,16 +244,83 @@ describe('Inbox', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('migrates a database at 0004 and keeps its seats', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { '0005_seat_team': _team, ...upTo4 } = inboxMigrationRecord;
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo4) });
+      yield* sql`INSERT INTO seats (name, state, updated_at, cwd, runtime) VALUES ('old', 'idle', 5, '/w', 'claude-code')`;
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
+      const inbox = yield* Inbox;
+      expect(yield* inbox.seats()).toEqual([
+        { name: 'old', state: 'idle', updated_at: 5, cwd: '/w', runtime: 'claude-code', team: null, account: null },
+      ]);
+    }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
+  );
+
+  it.effect('stores team and account and lists a team', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a', { ...seatRecord, team: 't1', account: 'work' });
+      yield* inbox.registerSeat('b', { ...seatRecord, team: 't1' });
+      yield* inbox.registerSeat('c', { ...seatRecord, team: 't2' });
+      yield* inbox.registerSeat('d', seatRecord);
+      yield* inbox.registerSeat('a', { ...seatRecord, team: 't1' });
+      const rows = yield* inbox.seatsOfTeam('t1');
+      expect(rows.map((r) => [r.name, r.team, r.account])).toEqual([
+        ['a', 't1', 'work'],
+        ['b', 't1', null],
+      ]);
+      expect(yield* inbox.seatsOfTeam('none')).toEqual([]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('counts messages per seat and state, zero when none', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* registerIdle(inbox, 'a');
+      yield* inbox.registerSeat('b', seatRecord);
+      yield* inbox.send('a', 'x', '1');
+      yield* inbox.send('a', 'x', '2');
+      yield* sql`UPDATE messages SET state = 'done' WHERE id = 1`;
+      expect(yield* inbox.messageCounts()).toEqual({
+        a: { queued: 1, delivered: 0, claimed: 0, done: 1 },
+        b: { queued: 0, delivered: 0, claimed: 0, done: 0 },
+      });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('ends sessions: closes open rows and marks the seat dead', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* registerIdle(inbox, 'a');
+      yield* inbox.openSession('a', 't1');
+      yield* inbox.endSessions('a');
+      const rows = yield* sql<{ ended_at: number | null }>`SELECT ended_at FROM sessions WHERE seat = 'a'`;
+      expect(rows[0]?.ended_at).toBeTypeOf('number');
+      expect(yield* inbox.seatState('a')).toBe('dead');
+      const missing = yield* Effect.flip(inbox.endSessions('zz'));
+      expect(missing._tag).toBe('SeatNotFound');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('migrates a phase 1 database without losing rows', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { '0003_seat_record': _seat, '0004_create_sessions': _sessions, ...phase1 } = inboxMigrationRecord;
+      const {
+        '0003_seat_record': _seat,
+        '0004_create_sessions': _sessions,
+        '0005_seat_team': _team,
+        ...phase1
+      } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(phase1) });
       yield* sql`INSERT INTO seats (name, state, updated_at) VALUES ('old', 'busy', 5)`;
       yield* sql`INSERT INTO messages (seat, sender, body, state, created_at) VALUES ('old', 'x', 'hi', 'queued', 6)`;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
-      expect(yield* sql`SELECT name, state, cwd, runtime FROM seats`).toEqual([
-        { name: 'old', state: 'busy', cwd: null, runtime: null },
+      expect(yield* sql`SELECT name, state, cwd, runtime, team, account FROM seats`).toEqual([
+        { name: 'old', state: 'busy', cwd: null, runtime: null, team: null, account: null },
       ]);
       expect(yield* sql`SELECT body FROM messages`).toEqual([{ body: 'hi' }]);
       const inbox = yield* Inbox;

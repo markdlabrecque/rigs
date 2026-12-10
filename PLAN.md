@@ -383,8 +383,8 @@ plan; slice B depends on slice A.
 1. **Run a team.** A team spec in YAML (team name, optional team account, and seats with a name, working folder,
    guidance file and optional account), validated with Effect Schema. `rig daemon start` / `stop`, `rig up <spec>`,
    `rig down <team>`, `rig ps` (seats, state, inbox counts) and `rig attach <seat>` (a thin wrapper over
-   `hc attach`). `rig up` starts seats and nothing more; a seat stuck on the trust dialog (hc `blocked`) is reported,
-   not waited on. The spec's account pin goes through the `claude-code` adapter (see "Decisions so far").
+   `hc attach`). `rig up` starts seats and waits for each to settle (first idle); a seat stuck on the trust dialog
+   (hc `blocked`) is reported, never waited on to be unblocked. The spec's account pin goes through the `claude-code` adapter (see "Decisions so far").
    Exit: a two-seat team starts from a spec, `rig ps` shows both idle, `rig send` between them works and `rig down`
    stops both; a seat in an untrusted folder is reported as blocked by `rig up`.
 2. **Agents handle their mail.** `rig inbox` for an agent (its seat from `RIGS_SEAT`): list its messages, claim

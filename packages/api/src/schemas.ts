@@ -1,4 +1,6 @@
+import { homedir } from 'node:os';
 import { Effect, Schema, SchemaGetter } from 'effect';
+import { Account, TeamSpec } from '@rigs/core';
 
 /** Fields every Claude Code hook input carries. Unknown extra fields are ignored when decoding. */
 const hookBase = {
@@ -127,6 +129,8 @@ export type SendResponse = typeof SendResponse.Type;
 export const StartSeatRequest = Schema.Struct({
   seat: Schema.String,
   cwd: Schema.String,
+  team: Schema.optional(Schema.String),
+  account: Schema.optional(Account),
 });
 export type StartSeatRequest = typeof StartSeatRequest.Type;
 
@@ -135,6 +139,71 @@ export const StartSeatResponse = Schema.Struct({
   state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
 });
 export type StartSeatResponse = typeof StartSeatResponse.Type;
+
+/** `POST /teams/up` takes the decoded team spec, with paths already resolved. */
+export const UpRequest = TeamSpec;
+export type UpRequest = typeof UpRequest.Type;
+
+export const UpResponse = Schema.Struct({
+  team: Schema.String,
+  seats: Schema.Array(
+    Schema.Struct({
+      /** The seat's address, `name@team`. */
+      seat: Schema.String,
+      state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
+      cwd: Schema.String,
+    }),
+  ),
+});
+export type UpResponse = typeof UpResponse.Type;
+
+export const DownRequest = Schema.Struct({ team: Schema.String });
+export type DownRequest = typeof DownRequest.Type;
+
+export const DownResponse = Schema.Struct({
+  team: Schema.String,
+  /** The seats `down` stopped, by address. Empty for an unknown team. */
+  seats: Schema.Array(Schema.String),
+});
+export type DownResponse = typeof DownResponse.Type;
+
+const SeatStateSchema = Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']);
+
+/** `GET /seats`: every seat, grouped by team. Seats with no team are in the group whose `team` is null. */
+export const PsResponse = Schema.Struct({
+  teams: Schema.Array(
+    Schema.Struct({
+      team: Schema.NullOr(Schema.String),
+      seats: Schema.Array(
+        Schema.Struct({
+          seat: Schema.String,
+          state: SeatStateSchema,
+          inbox: Schema.Struct({
+            queued: Schema.Number,
+            delivered: Schema.Number,
+            claimed: Schema.Number,
+            done: Schema.Number,
+          }),
+        }),
+      ),
+    }),
+  ),
+});
+export type PsResponse = typeof PsResponse.Type;
+
+/** `up` found seats of the team that are registered and not dead. Nothing was started. */
+export class TeamRunning extends Schema.TaggedError<TeamRunning>()(
+  'TeamRunning',
+  { team: Schema.String, seats: Schema.Array(Schema.String) },
+  { httpApiStatus: 409 },
+) {}
+
+/** `up` needs an account pin, which only the launcher (`RIGS_CLAUDE`) understands. Nothing was started. */
+export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLauncher>()(
+  'AccountNeedsLauncher',
+  { seats: Schema.Array(Schema.String), message: Schema.String },
+  { httpApiStatus: 400 },
+) {}
 
 /**
  * Where the daemon listens: `RIGS_SOCKET` if set, else `rigs.sock` under `XDG_RUNTIME_DIR`, else under `/tmp`.
@@ -147,4 +216,17 @@ export const resolveSocketPath = (env: Readonly<Record<string, string | undefine
   }
   const runtimeDir = env['XDG_RUNTIME_DIR'];
   return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/rigs.sock`;
+};
+
+/**
+ * The folder for daemon state (database, pid file, log): `RIGS_STATE_DIR` if set, else `rigs` under
+ * `XDG_STATE_HOME`, else `~/.local/state/rigs`.
+ */
+export const resolveStateDir = (env: Readonly<Record<string, string | undefined>>): string => {
+  const explicit = env['RIGS_STATE_DIR'];
+  if (explicit !== undefined) {
+    return explicit;
+  }
+  const stateHome = env['XDG_STATE_HOME'];
+  return `${stateHome !== undefined ? stateHome : `${homedir()}/.local/state`}/rigs`;
 };

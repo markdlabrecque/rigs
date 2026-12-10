@@ -50,7 +50,11 @@ export const until = async <T>(what: string, timeoutMs: number, probe: () => Pro
   }
 };
 
-export const makeHarness = (options: { readonly name: string }) => {
+export const makeHarness = (options: {
+  readonly name: string;
+  /** Set to false when the script starts the daemon itself (with `rig daemon start`). Default true. */
+  readonly startDaemon?: boolean;
+}) => {
   const root = resolve(import.meta.dir, '..');
   const tempDir = mkdtempSync(join(tmpdir(), `rigs-${options.name}-`));
   const stateDir = join(tempDir, 'state');
@@ -60,6 +64,7 @@ export const makeHarness = (options: { readonly name: string }) => {
   const trustedDir = process.env['RIGS_E2E_TRUSTED_DIR'] ?? root;
   const hookBinary = join(root, 'packages/hooks/dist/rig-hook');
   const rigBinary = join(root, 'packages/cli/dist/rig');
+  const daemonBinary = join(root, 'packages/daemon/dist/rigs-daemon');
   const seats = new Set<string>();
   const cleanups: Array<() => void> = [];
   const failures: Array<string> = [];
@@ -72,6 +77,7 @@ export const makeHarness = (options: { readonly name: string }) => {
   env['RIGS_SOCKET'] = socket;
   env['RIGS_STATE_DIR'] = stateDir;
   env['RIG_HOOK'] = hookBinary;
+  env['RIGS_DAEMON'] = daemonBinary;
 
   const run = async (cmd: ReadonlyArray<string>, runOptions: { cwd?: string; allowFail?: boolean } = {}) => {
     const proc = Bun.spawn([...cmd], { cwd: runOptions.cwd ?? root, env, stdout: 'pipe', stderr: 'pipe' });
@@ -142,8 +148,12 @@ export const makeHarness = (options: { readonly name: string }) => {
 
     await run(['bun', 'run', 'build'], { cwd: join(root, 'packages/hooks') });
     await run(['bun', 'run', 'build'], { cwd: join(root, 'packages/cli') });
+    await run(['bun', 'run', 'build'], { cwd: join(root, 'packages/daemon') });
     await run(['hc', 'server', 'start']);
 
+    if (options.startDaemon === false) {
+      return;
+    }
     daemon = Bun.spawn(['bun', join(root, 'packages/daemon/src/main.ts')], {
       env,
       stdout: 'inherit',
@@ -158,6 +168,9 @@ export const makeHarness = (options: { readonly name: string }) => {
       await run(['hc', 'kill', seat], { allowFail: true });
     }
     daemon?.kill();
+    if (options.startDaemon === false) {
+      await run([rigBinary, 'daemon', 'stop'], { allowFail: true });
+    }
     await run(['hc', 'server', 'stop'], { allowFail: true });
     for (const extra of cleanups) {
       extra();
@@ -189,6 +202,7 @@ export const makeHarness = (options: { readonly name: string }) => {
     trustedDir,
     hookBinary,
     rigBinary,
+    daemonBinary,
     env,
     run,
     until,
@@ -197,6 +211,8 @@ export const makeHarness = (options: { readonly name: string }) => {
     startSeat,
     waitReady,
     check,
+    /** Registers a seat address started outside `startSeat` (for example by `rig up`) so cleanup kills it. */
+    trackSeat: (seat: string) => seats.add(seat),
     /** Registers an extra cleanup step, run after the seats and servers stop. */
     onCleanup: (step: () => void) => cleanups.push(step),
     main,

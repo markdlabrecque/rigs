@@ -10,6 +10,8 @@ export const claudeCodeArgv = (options: {
   readonly settingsFile: string;
   /** The environment the seat would inherit. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** The account the seat is pinned to; when set, the launcher gets `--work` or `--personal`. */
+  readonly account?: 'work' | 'personal' | undefined;
 }): ReadonlyArray<string> => {
   const claudeVars = Object.keys(options.env)
     .filter((name) => name.startsWith('CLAUDE'))
@@ -20,6 +22,7 @@ export const claudeCodeArgv = (options: {
     ...claudeVars.flatMap((name) => ['-u', name]),
     `RIGS_SEAT=${options.seat}`,
     launcher,
+    ...(options.account === undefined ? [] : [`--${options.account}`]),
     '--settings',
     options.settingsFile,
   ];
@@ -30,6 +33,8 @@ export interface LaunchConfigShape {
   readonly settingsFile: string;
   /** The environment the seat would inherit; its CLAUDE* variables are removed. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** How long `startSeat` waits for a new seat to settle (leave busy), in ms. Default 120000. */
+  readonly settleTimeoutMillis?: number;
 }
 
 /** What the daemon needs, besides the seat, to build a claude-code launch argv. */

@@ -30,4 +30,40 @@ describe('claudeCodeArgv', () => {
       's',
     ]);
   });
+
+  it('passes --work after the launcher for a work-pinned seat and still removes CLAUDE* variables', () => {
+    expect(claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', env, account: 'work' })).toEqual([
+      'env',
+      '-u',
+      'CLAUDECODE',
+      '-u',
+      'CLAUDE_CONFIG_DIR',
+      'RIGS_SEAT=dev',
+      '/bin/router',
+      '--work',
+      '--settings',
+      '/s.json',
+    ]);
+  });
+
+  it('passes --personal after the launcher for a personal-pinned seat and still removes CLAUDE* variables', () => {
+    expect(claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', env, account: 'personal' })).toEqual([
+      'env',
+      '-u',
+      'CLAUDECODE',
+      '-u',
+      'CLAUDE_CONFIG_DIR',
+      'RIGS_SEAT=dev',
+      '/bin/router',
+      '--personal',
+      '--settings',
+      '/s.json',
+    ]);
+  });
+
+  it('adds no account flag for an unpinned seat', () => {
+    const argv = claudeCodeArgv({ seat: 'dev', settingsFile: '/s.json', env });
+    expect(argv).not.toContain('--work');
+    expect(argv).not.toContain('--personal');
+  });
 });

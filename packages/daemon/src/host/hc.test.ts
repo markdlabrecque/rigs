@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@effect/vitest';
 import { Effect, Schema, Stream } from 'effect';
 
+import { hcName } from '@rigs/core';
+
 import { hcSocketPath, makeHcHost, toSeatEvent } from './hc.ts';
 import type { Json } from './hc-rpc.ts';
 
@@ -191,5 +193,12 @@ describe('toSeatEvent', () => {
 describe('hcSocketPath', () => {
   it('uses the runtime dir and session', () => {
     expect(hcSocketPath({ XDG_RUNTIME_DIR: '/run/u', HC_SESSION: 'rigs' })).toBe('/run/u/herdr-core/rigs.sock');
+  });
+});
+
+describe('hcName', () => {
+  it('maps the address separator to a dot and leaves bare names alone', () => {
+    expect(hcName('alpha@duo')).toBe('alpha.duo');
+    expect(hcName('alpha')).toBe('alpha');
   });
 });

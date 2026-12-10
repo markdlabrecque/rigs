@@ -1,5 +1,4 @@
 import { rmSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { BunHttpServer, BunRuntime } from '@effect/platform-bun';
@@ -7,7 +6,7 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { HttpRouter } from 'effect/http';
 import { Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import { resolveSocketPath } from '@rigs/api/schemas';
+import { resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
 import { Inbox, InboxMigrations } from '@rigs/core';
 
 import { DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
@@ -18,7 +17,7 @@ import { writeHookSettings } from './settings.ts';
 
 const env = process.env;
 const socket = resolveSocketPath(env);
-const stateDir = env['RIGS_STATE_DIR'] ?? join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'rigs');
+const stateDir = resolveStateDir(env);
 // Seats live in a Rigs-owned hc session, never the person's default one.
 const hcEnv = { ...env, HC_SESSION: env['HC_SESSION'] ?? 'rigs' };
 
