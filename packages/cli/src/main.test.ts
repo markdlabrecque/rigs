@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@effect/vitest';
@@ -120,5 +120,144 @@ describe('rig daemon', () => {
     const result = await runRig(['daemon', 'stop'], env);
     expect(result.code).not.toBe(0);
     expect(result.stderr).toMatch(/not running/);
+  });
+});
+
+interface Reply {
+  readonly body: unknown;
+}
+
+const serve = (socket: string, seen: Array<string>, routes: ReadonlyMap<string, Reply>) =>
+  Bun.serve({
+    unix: socket,
+    fetch: async (request) => {
+      const route = `${request.method} ${new URL(request.url).pathname}`;
+      seen.push(request.method === 'POST' ? `${route} ${await request.text()}` : route);
+      const reply = routes.get(route);
+      return Response.json(reply?.body ?? {}, { status: reply === undefined ? 404 : 200 });
+    },
+  });
+
+describe('rig up, down, ps', () => {
+  let dir = '';
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rig-cli-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('up prints each seat and exits non-zero with the folder to trust when one is blocked', async () => {
+    writeFileSync(join(dir, 'a.md'), 'guide');
+    writeFileSync(
+      join(dir, 'team.yaml'),
+      'team: t\nseats:\n  - name: a\n    cwd: ./wa\n    guidance: a.md\n  - name: b\n    cwd: ./wb\n    guidance: a.md\n',
+    );
+    const socket = join(dir, 'fake.sock');
+    const seen: Array<string> = [];
+    const server = serve(
+      socket,
+      seen,
+      new Map([
+        [
+          'POST /teams/up',
+          {
+            body: {
+              team: 't',
+              seats: [
+                { seat: 'a@t', state: 'idle', cwd: join(dir, 'wa') },
+                { seat: 'b@t', state: 'blocked', cwd: join(dir, 'wb') },
+              ],
+            },
+          },
+        ],
+      ]),
+    );
+    try {
+      const result = await runRig(['up', join(dir, 'team.yaml')], { RIGS_SOCKET: socket });
+      expect(result.stdout).toBe('a@t idle\nb@t blocked\n');
+      expect(result.stderr).toContain(`trust the folder ${join(dir, 'wb')}`);
+      expect(result.code).not.toBe(0);
+      expect(seen).toHaveLength(1);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('up with a bad spec prints the message and does not call the daemon', async () => {
+    const socket = join(dir, 'fake.sock');
+    const seen: Array<string> = [];
+    const server = serve(socket, seen, new Map());
+    try {
+      const result = await runRig(['up', join(dir, 'missing.yaml')], { RIGS_SOCKET: socket });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toMatch(/cannot read team spec/);
+      expect(seen).toEqual([]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('down prints the stopped seats', async () => {
+    const socket = join(dir, 'fake.sock');
+    const seen: Array<string> = [];
+    const server = serve(socket, seen, new Map([['POST /teams/down', { body: { team: 't', seats: ['a@t', 'b@t'] } }]]));
+    try {
+      const result = await runRig(['down', 't'], { RIGS_SOCKET: socket });
+      expect(result.stdout).toBe('stopped a@t\nstopped b@t\n');
+      expect(result.code).toBe(0);
+      expect(seen).toEqual(['POST /teams/down {"team":"t"}']);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('ps prints seats grouped by team with message counts', async () => {
+    const socket = join(dir, 'fake.sock');
+    const inbox = { queued: 1, delivered: 2, claimed: 3, done: 4 };
+    const server = serve(
+      socket,
+      [],
+      new Map([
+        [
+          'GET /seats',
+          {
+            body: {
+              teams: [
+                { team: 't', seats: [{ seat: 'a@t', state: 'idle', inbox }] },
+                { team: null, seats: [{ seat: 'x', state: 'dead', inbox }] },
+              ],
+            },
+          },
+        ],
+      ]),
+    );
+    try {
+      const result = await runRig(['ps'], { RIGS_SOCKET: socket });
+      expect(result.stdout).toBe(
+        't\n  a@t idle queued=1 delivered=2 claimed=3 done=4\n(no team)\n  x dead queued=1 delivered=2 claimed=3 done=4\n',
+      );
+      expect(result.code).toBe(0);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('attach runs hc with HC_SESSION and returns its exit code', async () => {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    const hc = join(bin, 'hc');
+    writeFileSync(hc, '#!/bin/sh\necho "$HC_SESSION $@"\nexit 7\n');
+    chmodSync(hc, 0o755);
+    const result = await runRig(['attach', 'a@t'], { PATH: `${bin}:${process.env['PATH'] ?? ''}` });
+    expect(result.stdout).toBe('rigs attach a@t\n');
+    expect(result.code).toBe(7);
+  });
+
+  it('prints every command in usage', async () => {
+    const result = await runRig([], {});
+    for (const word of ['send', 'up', 'down', 'ps', 'attach', 'daemon']) {
+      expect(result.stderr).toContain(`rig ${word}`);
+    }
   });
 });
