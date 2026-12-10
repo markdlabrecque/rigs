@@ -252,6 +252,10 @@ export const resolveSocketPath = (env: Readonly<Record<string, string | undefine
   return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/rigs.sock`;
 };
 
+/** The hc session Rigs' seats live in: `HC_SESSION` if set, else `rigs`, never the person's default session. */
+export const resolveHcSession = (env: Readonly<Record<string, string | undefined>>): string =>
+  env['HC_SESSION'] ?? 'rigs';
+
 /**
  * The folder for daemon state (database, pid file, log): `RIGS_STATE_DIR` if set, else `rigs` under
  * `XDG_STATE_HOME`, else `~/.local/state/rigs`.

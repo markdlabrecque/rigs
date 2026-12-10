@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
+import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
 
 export const daemonUsage = 'usage: rig daemon <start|stop>';
 
@@ -43,12 +43,37 @@ const waitFor = async (done: () => boolean, timeoutMs: number): Promise<boolean>
   return done();
 };
 
+/** Runs `hc server start` in Rigs' hc session (a no-op when running). Resolves to a failure reason, or undefined. */
+const startHcCore = async (env: Env): Promise<string | undefined> => {
+  try {
+    const proc = Bun.spawn(['hc', 'server', 'start'], {
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: { ...env, HC_SESSION: resolveHcSession(env) },
+    });
+    const [stderr, code] = await Promise.all([proc.stderr.text(), proc.exited, proc.stdout.text()]);
+    if (code === 0) {
+      return undefined;
+    }
+    const detail = stderr.trim();
+    return detail === '' ? `hc exited with code ${code}` : `hc exited with code ${code}: ${detail}`;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
 const start = async (env: Env) => {
   const stateDir = resolveStateDir(env);
   const pidFile = join(stateDir, 'daemon.pid');
   const existing = readPid(pidFile);
   if (existing !== undefined && isAlive(existing)) {
     process.stderr.write(`rig: daemon already running (pid ${existing})\n`);
+    return 1;
+  }
+  const hcFailure = await startHcCore(env);
+  if (hcFailure !== undefined) {
+    process.stderr.write(`rig: cannot start hc's core: ${hcFailure}\n`);
     return 1;
   }
   mkdirSync(stateDir, { recursive: true });
