@@ -342,6 +342,41 @@ describe('rig up, down, ps', () => {
     }
   });
 
+  it('ps --seat prints the stored guidance', async () => {
+    const socket = join(dir, 'fake.sock');
+    const seen: Array<string> = [];
+    const server = serve(
+      socket,
+      seen,
+      new Map([['GET /seats/a%40t', { body: { seat: 'a@t', guidance: 'be kind\nand brief' } }]]),
+    );
+    try {
+      const result = await runRig(['ps', '--seat', 'a@t'], { RIGS_SOCKET: socket });
+      expect(result.stdout).toBe('be kind\nand brief\n');
+      expect(result.code).toBe(0);
+      expect(seen).toEqual(['GET /seats/a%40t']);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('ps --seat prints an error and exits 1 for an unknown seat', async () => {
+    const socket = join(dir, 'fake.sock');
+    const server = serve(
+      socket,
+      [],
+      new Map([['GET /seats/nope', { status: 404, body: { _tag: 'SeatNotFound', seat: 'nope' } }]]),
+    );
+    try {
+      const result = await runRig(['ps', '--seat', 'nope'], { RIGS_SOCKET: socket });
+      expect(result.stderr).toBe('rig: unknown seat nope\n');
+      expect(result.stdout).toBe('');
+      expect(result.code).toBe(1);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   it('attach runs hc with HC_SESSION and returns its exit code', async () => {
     const bin = join(dir, 'bin');
     mkdirSync(bin);

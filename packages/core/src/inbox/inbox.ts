@@ -337,6 +337,12 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return row._tag === 'None' ? undefined : row.value.state;
     });
 
+    /** One seat's row, if it is registered. */
+    const seat = Effect.fn('Inbox.seat')(function* (name: string) {
+      const row = yield* findSeat(name);
+      return row._tag === 'None' ? undefined : row.value;
+    });
+
     /** Every seat row, oldest name first. */
     const seats = Effect.fn('Inbox.seats')(function* () {
       return yield* listSeats();
@@ -379,6 +385,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       messageCounts,
       endSessions,
       seats,
+      seat,
       registerSeat,
       openSession,
       recordSessionId,

@@ -1,7 +1,13 @@
 import { HttpApiBuilder } from 'effect/http-api';
 import { Clock, Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import { AccountNeedsLauncher, InboxMessageNotFound, InboxWrongState, TeamRunning } from '@rigs/api/schemas';
+import {
+  AccountNeedsLauncher,
+  InboxMessageNotFound,
+  SeatNotFound,
+  InboxWrongState,
+  TeamRunning,
+} from '@rigs/api/schemas';
 import type {
   PostToolUseInput,
   DownRequest,
@@ -282,6 +288,16 @@ export const ps = Effect.fn('handlers.ps')(function* () {
   return { teams: [...groups].map(([team, seats]) => ({ team, seats })) };
 });
 
+/** The seat's stored guidance. An unknown seat fails with SeatNotFound. */
+export const seatGuidance = Effect.fn('handlers.seatGuidance')(function* (seat: string) {
+  const inbox = yield* Inbox;
+  const row = yield* inbox.seat(seat);
+  if (row === undefined) {
+    return yield* new SeatNotFound({ seat });
+  }
+  return { seat: row.name, guidance: row.guidance };
+});
+
 // Errors the API does not declare (unknown seat, host or database failures) become 500s.
 const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
   handlers.handle('send', ({ payload }) => sendMessage(payload).pipe(Effect.orDie)),
@@ -305,7 +321,11 @@ const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
     .handle('stop', ({ query, payload }) => stop(query.seat, payload).pipe(Effect.orDie)),
 );
 const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
-  handlers.handle('ps', () => ps().pipe(Effect.orDie)),
+  handlers
+    .handle('ps', () => ps().pipe(Effect.orDie))
+    .handle('get', ({ params }) =>
+      seatGuidance(params.seat).pipe(Effect.catchIf((e) => e._tag !== 'SeatNotFound', Effect.die)),
+    ),
 );
 
 const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>

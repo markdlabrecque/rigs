@@ -24,6 +24,7 @@ import {
   listInbox,
   postToolUse,
   ps,
+  seatGuidance,
   promptSubmit,
   sendMessage,
   sessionStart,
@@ -607,6 +608,18 @@ describe('down and ps', () => {
           seats: [{ seat: 'solo', state: 'busy', inbox: { queued: 0, delivered: 0, claimed: 0, done: 0 } }],
         },
       ]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('returns the stored guidance and fails for an unknown seat', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a@t', { ...seatIn('t'), guidance: 'be kind' });
+      yield* inbox.registerSeat('solo', seatIn(undefined));
+      expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind' });
+      expect(yield* seatGuidance('solo')).toEqual({ seat: 'solo', guidance: null });
+      expect(yield* Effect.flip(seatGuidance('nope'))).toMatchObject({ _tag: 'SeatNotFound', seat: 'nope' });
     }).pipe(Effect.provide(fake.layer));
   });
 
