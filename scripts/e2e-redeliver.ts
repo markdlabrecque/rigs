@@ -12,9 +12,16 @@
  *
  * It starts an hc core and the daemon (with RIGS_REDELIVERY_TIMEOUT_MS=20000) in a temporary HC_SESSION and state
  * folder, starts one seat, then checks that:
- *   1. a message the seat answers but does not claim shows up in the pane (`[rig] Message <id>`) at least twice, and
- *   2. a message the seat claims shows up exactly once, even after the timeout has passed.
+ *   1. a message the seat answers but does not claim is handed over again: the seat's reply shows up in the pane a
+ *      second time, and the database shows the message delivered again (delivered_at changed), and
+ *   2. a message the seat claims is not: its reply shows up exactly once after the timeout has passed, and the
+ *      database never has it back in `queued`.
+ * Claude Code does not render hook context in the pane, so deliveries are counted by the seat's replies. Each reply
+ * marker is built from two parts the seat must join, so the message body can never match it.
  */
+import { Database } from 'bun:sqlite';
+import { join } from 'node:path';
+
 import { countOf, log, makeHarness, sleep } from './e2e-lib.ts';
 
 const REDELIVERY_MS = 20_000;
@@ -47,6 +54,26 @@ const waitFor = (what: string, timeoutMs: number, probe: (pane: string) => boole
       throw error;
     });
 
+interface Row {
+  readonly state: string;
+  readonly delivered_at: number | null;
+}
+
+let db: Database | undefined;
+h.onCleanup(() => db?.close());
+const row = (id: string): Row | undefined => {
+  db ??= new Database(join(h.stateDir, 'rigs.db'));
+  return db.query<Row, [number]>('SELECT state, delivered_at FROM messages WHERE id = ?').get(Number(id)) ?? undefined;
+};
+
+/** A marker the seat has to build by joining two parts, and the body text asking for it. */
+const makeMarker = (prefix: string, rule: string) => {
+  const partA = `${prefix}${Math.floor(Math.random() * 1e6)}`;
+  const partB = `OK${Math.floor(Math.random() * 1e6)}`;
+  const ask = `Reply with one line and nothing else: "${partA}" and "${partB}" joined with no space and no quotes. ${rule}`;
+  return { marker: `${partA}${partB}`, ask };
+};
+
 await h.main(async () => {
   const started = await h.up('redeliver', [{ name: 'redeliver', cwd: h.trustedDir }]);
   log(`rig up in ${h.trustedDir}: exit ${started.code} ${started.out}`);
@@ -54,34 +81,49 @@ await h.main(async () => {
   log('seat is idle');
 
   // Message 1: answered but never claimed, so the daemon requeues it and hands it over again.
-  const unclaimedMark = `SEEN${Math.floor(Math.random() * 1e6)}`;
-  const unclaimedId = await send(
-    `Reply with one line and nothing else: ${unclaimedMark}. Do NOT run rig inbox claim or rig inbox done for this message.`,
-  );
-  const unclaimedHeader = `[rig] Message ${unclaimedId}`;
-  await waitFor(`the reply ${unclaimedMark}`, 180_000, (pane) => countOf(pane, unclaimedMark) >= 2);
-  const first = countOf(await h.readPane(seat), unclaimedHeader);
-  log(`header seen ${first} time(s) before the timeout`);
+  const unclaimed = makeMarker('SEEN', 'Do NOT run rig inbox claim or rig inbox done for this message.');
+  const unclaimedId = await send(unclaimed.ask);
+  await waitFor('the first reply', 180_000, (pane) => countOf(pane, unclaimed.marker) >= 1);
+  const firstDelivery = row(unclaimedId)?.delivered_at ?? undefined;
+  log(`first reply seen; message ${unclaimedId} delivered_at ${firstDelivery}`);
   const again = await waitFor(
-    `${unclaimedHeader} to be handed over again`,
+    `message ${unclaimedId} to be handed over again`,
     REDELIVERY_MS * 4 + 120_000,
-    (pane) => countOf(pane, unclaimedHeader) >= 2,
+    (pane) => countOf(pane, unclaimed.marker) >= 2,
   );
   h.check(
-    countOf(again, unclaimedHeader) >= 2,
-    'an unclaimed message is handed to the seat again after the redelivery timeout',
+    countOf(again, unclaimed.marker) >= 2,
+    'an unclaimed message is handed to the seat again after the redelivery timeout (second reply)',
+  );
+  const after = row(unclaimedId);
+  h.check(
+    firstDelivery !== undefined &&
+      after?.delivered_at !== null &&
+      after?.delivered_at !== undefined &&
+      after.delivered_at > firstDelivery &&
+      (after.state === 'delivered' || after.state === 'queued'),
+    `the database shows message ${unclaimedId} delivered again (delivered_at ${firstDelivery} -> ${after?.delivered_at}, ${after?.state})`,
   );
 
   // Message 2: claimed by the seat, so it must not come back.
-  const claimedMark = `CLAIMED${Math.floor(Math.random() * 1e6)}`;
-  const claimedId = await send(
-    `First run rig inbox claim <id> for this message (the id is in the "[rig] Message" line), ` +
-      `then reply with one line and nothing else: ${claimedMark}.`,
+  const claimed = makeMarker(
+    'CLAIMED',
+    'Before replying, run rig inbox claim with the id from the "[rig] Message" line of this message.',
   );
-  const claimedHeader = `[rig] Message ${claimedId}`;
-  await waitFor(`the reply ${claimedMark}`, 180_000, (pane) => countOf(pane, claimedMark) >= 2);
+  const claimedId = await send(claimed.ask);
+  await waitFor('the claimed message reply', 180_000, (pane) => countOf(pane, claimed.marker) >= 1);
   log(`waiting ${(REDELIVERY_MS * 2) / 1000}s past the timeout`);
-  await sleep(REDELIVERY_MS * 2);
-  const claimedCount = countOf(await h.readPane(seat), claimedHeader);
-  h.check(claimedCount === 1, `a claimed message is not handed over again (header seen ${claimedCount} time(s))`);
+  const states = new Set<string>();
+  for (let waited = 0; waited < REDELIVERY_MS * 2; waited += 1000) {
+    states.add(row(claimedId)?.state ?? 'missing');
+    await sleep(1000);
+  }
+  states.add(row(claimedId)?.state ?? 'missing');
+  const claimedCount = countOf(await h.readPane(seat), claimed.marker);
+  h.check(claimedCount === 1, `a claimed message is not handed over again (reply seen ${claimedCount} time(s))`);
+  const last = row(claimedId)?.state;
+  h.check(
+    (last === 'claimed' || last === 'done') && !states.has('queued'),
+    `the database has message ${claimedId} claimed or done and never requeued (states seen: ${[...states].join(', ')})`,
+  );
 });
