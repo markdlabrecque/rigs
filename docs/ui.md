@@ -39,7 +39,7 @@ Stop publishing with `tailscale serve reset`.
 1. Start the daemon and a team (`rig daemon start`, `rig up <spec>`), then `rig ui`.
 2. Run `tailscale serve --bg https / http://127.0.0.1:7420`.
 3. On another device on the tailnet, open the URL from `tailscale serve status`.
-4. You should see the team and its seats, with states that update. Open a seat to see its conversation, and
-   `rig send` a message to see it in the log.
+4. You should see the team and its seats, with states that update. Open a seat, type a message in its
+   box and press Send. The message shows in the log from `user`, and the seat's reply shows in its conversation.
 
 `bun scripts/e2e-ui.ts` checks the server itself against real seats; the tailscale step stays manual.

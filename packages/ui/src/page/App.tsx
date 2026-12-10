@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import { useEffect, useState } from 'react';
-import { ConversationResponse, MessagesResponse, SeatsResponse } from '../api.ts';
+import type { FormEvent } from 'react';
+import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatResponse } from '../api.ts';
 import { runningTeams } from './teams.ts';
 
 const POLL_MS = 1500;
@@ -86,6 +87,50 @@ const Conversation = (props: { readonly seat: string }) => {
   );
 };
 
+const SendBox = (props: { readonly seat: string }) => {
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<{ readonly text: string; readonly failed: boolean } | undefined>(undefined);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (text.trim() === '') {
+      return;
+    }
+    setSending(true);
+    try {
+      const response = await fetch(`/api/seats/${encodeURIComponent(props.seat)}/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ body: text }),
+      });
+      const json: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        const reason = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }))(json);
+        throw new Error(reason._tag === 'Some' ? reason.value.error : `HTTP ${response.status}`);
+      }
+      const sent = Schema.decodeUnknownSync(SendToSeatResponse)(json);
+      setText('');
+      setStatus({ text: `Sent ${sent.id} (${sent.state})`, failed: false });
+    } catch (error) {
+      setStatus({ text: error instanceof Error ? error.message : String(error), failed: true });
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <form className="send" onSubmit={(event) => void submit(event)}>
+      <label>
+        Message to {props.seat}
+        <textarea value={text} onChange={(event) => setText(event.target.value)} rows={3} />
+      </label>
+      <button type="submit" disabled={sending || text.trim() === ''}>
+        Send
+      </button>
+      {status === undefined ? null : <div className={status.failed ? 'error' : 'note'}>{status.text}</div>}
+    </form>
+  );
+};
+
 const useConversation = (seat: string) =>
   usePoll(`/api/seats/${encodeURIComponent(seat)}/conversation`, ConversationResponse);
 
@@ -140,7 +185,12 @@ export const App = () => {
             onPick={setSeat}
           />
         )}
-        {seat === null ? null : <Conversation key={seat} seat={seat} />}
+        {seat === null ? null : (
+          <div>
+            <Conversation key={seat} seat={seat} />
+            <SendBox key={`send-${seat}`} seat={seat} />
+          </div>
+        )}
         {team === null ? null : <MessageLog key={team} team={team} />}
       </main>
     </>
