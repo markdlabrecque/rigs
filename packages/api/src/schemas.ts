@@ -167,6 +167,29 @@ export const DownResponse = Schema.Struct({
 });
 export type DownResponse = typeof DownResponse.Type;
 
+const MessageStateSchema = Schema.Literals(['queued', 'delivered', 'claimed', 'done']);
+
+/** `GET /inbox`: the seat's delivered and claimed mail, oldest first. Queued mail is marked delivered by the call. */
+export const InboxListResponse = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      id: Schema.Number,
+      sender: Schema.String,
+      body: Schema.String,
+      state: MessageStateSchema,
+    }),
+  ),
+});
+export type InboxListResponse = typeof InboxListResponse.Type;
+
+/** Body of `POST /inbox/claim` and `POST /inbox/done`: one of the seat's messages. */
+export const InboxMessageRequest = Schema.Struct({ seat: Schema.String, id: Schema.Number });
+export type InboxMessageRequest = typeof InboxMessageRequest.Type;
+
+/** The message after `claim` or `done`. */
+export const InboxMessageResponse = Schema.Struct({ id: Schema.Number, state: MessageStateSchema });
+export type InboxMessageResponse = typeof InboxMessageResponse.Type;
+
 const SeatStateSchema = Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']);
 
 /** `GET /seats`: every seat, grouped by team. Seats with no team are in the group whose `team` is null. */
@@ -203,6 +226,20 @@ export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLaunche
   'AccountNeedsLauncher',
   { seats: Schema.Array(Schema.String), message: Schema.String },
   { httpApiStatus: 400 },
+) {}
+
+/** The id is unknown, or the message belongs to another seat. */
+export class InboxMessageNotFound extends Schema.TaggedError<InboxMessageNotFound>()(
+  'InboxMessageNotFound',
+  { seat: Schema.String, id: Schema.Number },
+  { httpApiStatus: 404 },
+) {}
+
+/** The message is not in the state the move needs (`claim` needs delivered, `done` needs claimed). */
+export class InboxWrongState extends Schema.TaggedError<InboxWrongState>()(
+  'InboxWrongState',
+  { id: Schema.Number, state: MessageStateSchema, expected: MessageStateSchema },
+  { httpApiStatus: 409 },
 ) {}
 
 /**

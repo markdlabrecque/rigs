@@ -1,10 +1,11 @@
 import { HttpApiBuilder } from 'effect/http-api';
 import { Clock, Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import { AccountNeedsLauncher, TeamRunning } from '@rigs/api/schemas';
+import { AccountNeedsLauncher, InboxMessageNotFound, InboxWrongState, TeamRunning } from '@rigs/api/schemas';
 import type {
   PostToolUseInput,
   DownRequest,
+  InboxMessageRequest,
   SendRequest,
   SessionStartInput,
   StartSeatRequest,
@@ -31,7 +32,47 @@ export const sendMessage = Effect.fn('handlers.send')(function* (request: SendRe
 });
 
 const formatMail = (mail: ReadonlyArray<MessageRow>): string =>
-  mail.map((message) => `[rig] Message from ${message.sender}:\n${message.body}`).join('\n\n');
+  mail.map((message) => `[rig] Message ${message.id} from ${message.sender}:\n${message.body}`).join('\n\n');
+
+/** The seat's delivered and claimed mail, oldest first. Queued mail becomes delivered. */
+export const listInbox = Effect.fn('handlers.listInbox')(function* (seat: string) {
+  const inbox = yield* Inbox;
+  const mail = yield* inbox.listMail(seat);
+  return {
+    messages: mail.map((message) => ({
+      id: message.id,
+      sender: message.sender,
+      body: message.body,
+      state: message.state,
+    })),
+  };
+});
+
+/** Moves one of the seat's delivered messages to claimed. */
+export const claimMessage = Effect.fn('handlers.claim')(function* (request: InboxMessageRequest) {
+  const inbox = yield* Inbox;
+  const row = yield* inbox.claim(request.seat, request.id).pipe(
+    Effect.catchTags({
+      MessageNotFound: (error) => Effect.fail(new InboxMessageNotFound({ seat: error.seat, id: error.id })),
+      WrongMessageState: (error) =>
+        Effect.fail(new InboxWrongState({ id: error.id, state: error.state, expected: error.expected })),
+    }),
+  );
+  return { id: row.id, state: row.state };
+});
+
+/** Moves one of the seat's claimed messages to done. */
+export const doneMessage = Effect.fn('handlers.done')(function* (request: InboxMessageRequest) {
+  const inbox = yield* Inbox;
+  const row = yield* inbox.done(request.seat, request.id).pipe(
+    Effect.catchTags({
+      MessageNotFound: (error) => Effect.fail(new InboxMessageNotFound({ seat: error.seat, id: error.id })),
+      WrongMessageState: (error) =>
+        Effect.fail(new InboxWrongState({ id: error.id, state: error.state, expected: error.expected })),
+    }),
+  );
+  return { id: row.id, state: row.state };
+});
 
 export const promptSubmit = Effect.fn('handlers.promptSubmit')(function* (seat: string) {
   const inbox = yield* Inbox;
@@ -219,6 +260,17 @@ export const ps = Effect.fn('handlers.ps')(function* () {
 const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
   handlers.handle('send', ({ payload }) => sendMessage(payload).pipe(Effect.orDie)),
 );
+// Errors the API does not declare (database failures) become 500s.
+const isUndeclared = <E extends { readonly _tag: string }>(
+  error: E,
+): error is Exclude<E, InboxMessageNotFound | InboxWrongState> =>
+  error._tag !== 'InboxMessageNotFound' && error._tag !== 'InboxWrongState';
+const InboxLive = HttpApiBuilder.group(RigsApi, 'inbox', (handlers) =>
+  handlers
+    .handle('list', ({ query }) => listInbox(query.seat).pipe(Effect.orDie))
+    .handle('claim', ({ payload }) => claimMessage(payload).pipe(Effect.catchIf(isUndeclared, Effect.die)))
+    .handle('done', ({ payload }) => doneMessage(payload).pipe(Effect.catchIf(isUndeclared, Effect.die))),
+);
 const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
   handlers
     .handle('promptSubmit', ({ query }) => promptSubmit(query.seat).pipe(Effect.orDie))
@@ -247,4 +299,4 @@ const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
 );
 
 /** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */
-export const HandlersLive = Layer.mergeAll(MessagesLive, HooksLive, SeatsLive, TeamsLive);
+export const HandlersLive = Layer.mergeAll(MessagesLive, InboxLive, HooksLive, SeatsLive, TeamsLive);
