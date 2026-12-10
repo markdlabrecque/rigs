@@ -4,8 +4,6 @@ import { Schema } from 'effect';
 import {
   SendRequest,
   SendResponse,
-  StartSeatRequest,
-  StartSeatResponse,
   AccountNeedsLauncher,
   TeamRunning,
   DownRequest,
@@ -69,10 +67,7 @@ export const HooksGroup = HttpApiGroup.make('hooks').add(
   }),
 );
 
-export const SeatsGroup = HttpApiGroup.make('seats').add(
-  HttpApiEndpoint.post('start', '/seats', { payload: StartSeatRequest, success: StartSeatResponse }),
-  HttpApiEndpoint.get('ps', '/seats', { success: PsResponse }),
-);
+export const SeatsGroup = HttpApiGroup.make('seats').add(HttpApiEndpoint.get('ps', '/seats', { success: PsResponse }));
 
 export const TeamsGroup = HttpApiGroup.make('teams').add(
   HttpApiEndpoint.post('up', '/teams/up', {

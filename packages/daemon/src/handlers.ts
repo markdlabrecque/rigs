@@ -8,11 +8,11 @@ import type {
   InboxMessageRequest,
   SendRequest,
   SessionStartInput,
-  StartSeatRequest,
   StopInput,
   UpRequest,
 } from '@rigs/api/schemas';
 import { Inbox } from '@rigs/core';
+import type { Account } from '@rigs/core';
 import type { MessageRow } from '@rigs/core';
 
 import { DOORBELL_LINE, SeatFollower } from './events.ts';
@@ -120,12 +120,19 @@ export const sessionStart = Effect.fn('handlers.sessionStart')(function* (seat: 
 export const DEFAULT_SETTLE_TIMEOUT_MILLIS = 120_000;
 const SETTLE_POLL = '250 millis';
 
+interface StartSeatInput {
+  readonly seat: string;
+  readonly cwd: string;
+  readonly team: string;
+  readonly account?: Account | undefined;
+}
+
 /**
  * Registers the seat (busy), launches it, starts following its events and waits until it has settled: hc's first
  * idle or done moves it out of busy. Returns the settled state (idle, waking, blocked or dead), or the current state
  * on timeout. It never waits for a blocked seat to be unblocked.
  */
-export const startSeat = Effect.fn('handlers.startSeat')(function* (request: StartSeatRequest) {
+export const startSeat = Effect.fn('handlers.startSeat')(function* (request: StartSeatInput) {
   const inbox = yield* Inbox;
   const host = yield* TerminalHost;
   const follower = yield* SeatFollower;
@@ -279,9 +286,7 @@ const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
     .handle('stop', ({ query, payload }) => stop(query.seat, payload).pipe(Effect.orDie)),
 );
 const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
-  handlers
-    .handle('start', ({ payload }) => startSeat(payload).pipe(Effect.orDie))
-    .handle('ps', () => ps().pipe(Effect.orDie)),
+  handlers.handle('ps', () => ps().pipe(Effect.orDie)),
 );
 
 const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>

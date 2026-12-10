@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { Effect, Schema, SchemaGetter } from 'effect';
-import { Account, TeamSpec } from '@rigs/core';
+import { TeamSpec } from '@rigs/core';
 
 /** Fields every Claude Code hook input carries. Unknown extra fields are ignored when decoding. */
 const hookBase = {
@@ -125,20 +125,6 @@ export const SendResponse = Schema.Struct({
   state: Schema.Literals(['queued', 'delivered', 'claimed', 'done']),
 });
 export type SendResponse = typeof SendResponse.Type;
-
-export const StartSeatRequest = Schema.Struct({
-  seat: Schema.String,
-  cwd: Schema.String,
-  team: Schema.optional(Schema.String),
-  account: Schema.optional(Account),
-});
-export type StartSeatRequest = typeof StartSeatRequest.Type;
-
-export const StartSeatResponse = Schema.Struct({
-  seat: Schema.String,
-  state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
-});
-export type StartSeatResponse = typeof StartSeatResponse.Type;
 
 /** `POST /teams/up` takes the decoded team spec, with paths already resolved. */
 export const UpRequest = TeamSpec;
