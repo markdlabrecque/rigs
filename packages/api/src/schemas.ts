@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { Effect, Schema, SchemaGetter } from 'effect';
 
 /** Fields every Claude Code hook input carries. Unknown extra fields are ignored when decoding. */
@@ -147,4 +148,17 @@ export const resolveSocketPath = (env: Readonly<Record<string, string | undefine
   }
   const runtimeDir = env['XDG_RUNTIME_DIR'];
   return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/rigs.sock`;
+};
+
+/**
+ * The folder for daemon state (database, pid file, log): `RIGS_STATE_DIR` if set, else `rigs` under
+ * `XDG_STATE_HOME`, else `~/.local/state/rigs`.
+ */
+export const resolveStateDir = (env: Readonly<Record<string, string | undefined>>): string => {
+  const explicit = env['RIGS_STATE_DIR'];
+  if (explicit !== undefined) {
+    return explicit;
+  }
+  const stateHome = env['XDG_STATE_HOME'];
+  return `${stateHome !== undefined ? stateHome : `${homedir()}/.local/state`}/rigs`;
 };
