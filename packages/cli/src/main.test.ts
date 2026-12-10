@@ -286,6 +286,9 @@ describe('rig inbox', () => {
   });
 });
 
+const reply = (outcome: string) =>
+  new Map([['POST /teams/up', { body: { team: 't', seats: [{ seat: 'a@t', state: 'idle', cwd: '/wa', outcome }] } }]]);
+
 describe('rig up, down, ps', () => {
   let dir = '';
   beforeEach(() => {
@@ -313,8 +316,8 @@ describe('rig up, down, ps', () => {
             body: {
               team: 't',
               seats: [
-                { seat: 'a@t', state: 'idle', cwd: join(dir, 'wa') },
-                { seat: 'b@t', state: 'blocked', cwd: join(dir, 'wb') },
+                { seat: 'a@t', state: 'idle', cwd: join(dir, 'wa'), outcome: 'fresh' },
+                { seat: 'b@t', state: 'blocked', cwd: join(dir, 'wb'), outcome: 'resumed' },
               ],
             },
           },
@@ -323,12 +326,36 @@ describe('rig up, down, ps', () => {
     );
     try {
       const result = await runRig(['up', join(dir, 'team.yaml')], { RIGS_SOCKET: socket });
-      expect(result.stdout).toBe('a@t idle\nb@t blocked\n');
+      expect(result.stdout).toBe('a@t idle fresh\nb@t blocked resumed\n');
       expect(result.stderr).toContain(`trust the folder ${join(dir, 'wb')}`);
       expect(result.code).not.toBe(0);
       expect(seen).toHaveLength(1);
     } finally {
       await server.stop(true);
+    }
+  });
+
+  it('up says so when every seat is already running, and notes a failed resume', async () => {
+    writeFileSync(join(dir, 'a.md'), 'guide');
+    writeFileSync(join(dir, 'team.yaml'), 'team: t\nseats:\n  - name: a\n    cwd: ./wa\n    guidance: a.md\n');
+    const socket = join(dir, 'fake.sock');
+    for (const [outcome, out, err] of [
+      ['running', 'team t is already running; nothing changed\n', ''],
+      [
+        'fresh_after_failed_resume',
+        'a@t idle fresh_after_failed_resume\n',
+        'rig: a@t could not resume; started fresh\n',
+      ],
+    ] as const) {
+      const server = serve(socket, [], reply(outcome));
+      try {
+        const result = await runRig(['up', join(dir, 'team.yaml')], { RIGS_SOCKET: socket });
+        expect(result.stdout).toBe(out);
+        expect(result.stderr).toBe(err);
+        expect(result.code).toBe(0);
+      } finally {
+        await server.stop(true);
+      }
     }
   });
 

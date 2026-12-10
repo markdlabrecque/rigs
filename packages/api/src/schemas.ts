@@ -138,6 +138,8 @@ export const UpResponse = Schema.Struct({
       seat: Schema.String,
       state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
       cwd: Schema.String,
+      /** What `up` did: left a live seat, resumed or freshly started a dead one, or started fresh after a failed resume. */
+      outcome: Schema.Literals(['resumed', 'fresh', 'fresh_after_failed_resume', 'running']),
     }),
   ),
 });
@@ -209,13 +211,6 @@ export class SeatNotFound extends Schema.TaggedError<SeatNotFound>()(
   'SeatNotFound',
   { seat: Schema.String },
   { httpApiStatus: 404 },
-) {}
-
-/** `up` found seats of the team that are registered and not dead. Nothing was started. */
-export class TeamRunning extends Schema.TaggedError<TeamRunning>()(
-  'TeamRunning',
-  { team: Schema.String, seats: Schema.Array(Schema.String) },
-  { httpApiStatus: 409 },
 ) {}
 
 /** `up` needs an account pin, which only the launcher (`RIGS_CLAUDE`) understands. Nothing was started. */

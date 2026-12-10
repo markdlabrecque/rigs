@@ -1,13 +1,7 @@
 import { HttpApiBuilder } from 'effect/http-api';
 import { Clock, Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import {
-  AccountNeedsLauncher,
-  InboxMessageNotFound,
-  SeatNotFound,
-  InboxWrongState,
-  TeamRunning,
-} from '@rigs/api/schemas';
+import { AccountNeedsLauncher, InboxMessageNotFound, SeatNotFound, InboxWrongState } from '@rigs/api/schemas';
 import type {
   PostToolUseInput,
   DownRequest,
@@ -19,7 +13,7 @@ import type {
 } from '@rigs/api/schemas';
 import { Inbox } from '@rigs/core';
 import type { Account } from '@rigs/core';
-import type { MessageRow } from '@rigs/core';
+import type { MessageRow, SeatRow } from '@rigs/core';
 
 import { readFileSync } from 'node:fs';
 
@@ -136,6 +130,8 @@ interface StartSeatInput {
   readonly account?: Account | undefined;
   /** The built guidance text, passed to claude with --append-system-prompt. */
   readonly guidance: string;
+  /** The Claude session to resume; when set, claude starts with `--resume <id>`. */
+  readonly sessionId?: string | undefined;
 }
 
 /**
@@ -165,6 +161,7 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
       env: config.env,
       account: request.account,
       guidance: request.guidance,
+      sessionId: request.sessionId,
     }),
   });
   yield* inbox.openSession(request.seat, launched.terminal);
@@ -182,20 +179,48 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   return { seat: request.seat, state: state ?? ('idle' as const) };
 });
 
+interface PlannedSeat {
+  readonly address: string;
+  readonly cwd: string;
+  readonly account: Account | undefined;
+  readonly guidanceFile: string;
+  /** The seat's row when it is live. */
+  readonly row: SeatRow | undefined;
+  readonly resume: { readonly row: SeatRow; readonly sessionId: string } | undefined;
+}
+
 /**
- * Starts every seat of a decoded team spec, in order, as `name@team`. Refuses, starting nothing, when a seat needs an
- * account pin but there is no launcher, or when any seat of the team is registered and not dead.
+ * Brings a team up from a decoded spec, seats in spec order, as `name@team`. A live seat (registered, not dead) is
+ * left alone (`running`). A dead seat with a resumable session is started again with `--resume` using its stored cwd,
+ * account and guidance (`resumed`); if that resume dies at once it is started fresh from the spec
+ * (`fresh_after_failed_resume`). Any other seat starts fresh from the spec (`fresh`). Refuses, starting nothing, when a
+ * seat to launch needs an account pin but there is no launcher.
  */
 export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
   const inbox = yield* Inbox;
   const config = yield* LaunchConfig;
-  const planned = spec.seats.map((seat) => ({
-    address: `${seat.name}@${spec.team}`,
-    cwd: seat.cwd,
-    account: seat.account ?? spec.account,
-    guidanceFile: seat.guidance,
-  }));
-  const pinned = planned.filter((seat) => seat.account !== undefined);
+  const rows = new Map((yield* inbox.seatsOfTeam(spec.team)).map((row): [string, SeatRow] => [row.name, row]));
+  const planned: Array<PlannedSeat> = [];
+  for (const seat of spec.seats) {
+    const address = `${seat.name}@${spec.team}`;
+    const row = rows.get(address);
+    const live = row !== undefined && row.state !== 'dead';
+    const sessionId = row !== undefined && !live ? yield* inbox.resumeSessionId(address) : undefined;
+    const resume = row !== undefined && sessionId !== undefined ? { row, sessionId } : undefined;
+    planned.push({
+      address,
+      cwd: seat.cwd,
+      account: seat.account ?? spec.account,
+      guidanceFile: seat.guidance,
+      row: live ? row : undefined,
+      resume,
+    });
+  }
+  const pinned = planned.filter(
+    (seat) =>
+      seat.row === undefined &&
+      (seat.resume === undefined ? seat.account : (seat.resume.row.account ?? undefined)) !== undefined,
+  );
   if (pinned.length > 0 && config.env['RIGS_CLAUDE'] === undefined) {
     return yield* new AccountNeedsLauncher({
       seats: pinned.map((seat) => seat.address),
@@ -203,30 +228,63 @@ export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
         'an account pin needs RIGS_CLAUDE (the launcher) to be set for the daemon: plain claude does not accept --work or --personal',
     });
   }
-  const running = (yield* inbox.seatsOfTeam(spec.team)).filter((row) => row.state !== 'dead');
-  if (running.length > 0) {
-    return yield* new TeamRunning({ team: spec.team, seats: running.map((row) => row.name) });
-  }
+  const startFresh = (seat: PlannedSeat) =>
+    Effect.gen(function* () {
+      const roleText = yield* Effect.try({
+        try: () => readFileSync(seat.guidanceFile, 'utf8'),
+        catch: (error) => error,
+      }).pipe(Effect.orDie);
+      const guidance = buildGuidance({
+        address: seat.address,
+        teammates: planned.flatMap((other) => (other === seat ? [] : [other.address])),
+        rigPath: config.rigPath,
+        roleText,
+      });
+      return yield* startSeat({
+        seat: seat.address,
+        cwd: seat.cwd,
+        team: spec.team,
+        account: seat.account,
+        guidance,
+      });
+    });
   const seats = [];
   for (const seat of planned) {
-    const roleText = yield* Effect.try({
-      try: () => readFileSync(seat.guidanceFile, 'utf8'),
-      catch: (error) => error,
-    }).pipe(Effect.orDie);
-    const guidance = buildGuidance({
-      address: seat.address,
-      teammates: planned.filter((other) => other !== seat).map((other) => other.address),
-      rigPath: config.rigPath,
-      roleText,
-    });
-    const started = yield* startSeat({
-      seat: seat.address,
-      cwd: seat.cwd,
-      team: spec.team,
-      account: seat.account,
-      guidance,
-    });
-    seats.push({ seat: started.seat, state: started.state, cwd: seat.cwd });
+    if (seat.row !== undefined) {
+      seats.push({
+        seat: seat.address,
+        state: seat.row.state,
+        cwd: seat.row.cwd ?? seat.cwd,
+        outcome: 'running' as const,
+      });
+      continue;
+    }
+    if (seat.resume !== undefined) {
+      const { row, sessionId } = seat.resume;
+      const cwd = row.cwd ?? seat.cwd;
+      const resumed = yield* startSeat({
+        seat: seat.address,
+        cwd,
+        team: spec.team,
+        account: row.account ?? undefined,
+        guidance: row.guidance ?? '',
+        sessionId,
+      });
+      if (resumed.state !== 'dead') {
+        seats.push({ seat: resumed.seat, state: resumed.state, cwd, outcome: 'resumed' as const });
+        continue;
+      }
+      const started = yield* startFresh(seat);
+      seats.push({
+        seat: started.seat,
+        state: started.state,
+        cwd: seat.cwd,
+        outcome: 'fresh_after_failed_resume' as const,
+      });
+      continue;
+    }
+    const started = yield* startFresh(seat);
+    seats.push({ seat: started.seat, state: started.state, cwd: seat.cwd, outcome: 'fresh' as const });
   }
   return { team: spec.team, seats };
 });
@@ -324,11 +382,7 @@ const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
   handlers
     .handle('up', ({ payload }) =>
       up(payload).pipe(
-        Effect.catch((error) =>
-          error._tag === 'TeamRunning' || error._tag === 'AccountNeedsLauncher'
-            ? Effect.fail(error)
-            : Effect.die(error),
-        ),
+        Effect.catch((error) => (error._tag === 'AccountNeedsLauncher' ? Effect.fail(error) : Effect.die(error))),
       ),
     )
     .handle('down', ({ payload }) => down(payload).pipe(Effect.orDie)),
