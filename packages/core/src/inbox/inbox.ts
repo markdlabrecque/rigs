@@ -62,6 +62,12 @@ export interface SendResult {
   readonly action: ArrivalAction;
 }
 
+export interface RequeueResult {
+  readonly requeued: number;
+  /** `RingDoorbell` when mail was requeued for an idle seat, which is now waking; otherwise undefined or `Hold`. */
+  readonly action: ArrivalAction | undefined;
+}
+
 export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
   make: Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -200,6 +206,35 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
           yield* setState(seat, action.nextSeatState, now);
         }
         const result: SendResult = { id: inserted.id, action };
+        return result;
+      }).pipe(sql.withTransaction);
+    });
+
+    /**
+     * Moves the seat's delivered mail that is at least `timeoutMillis` old back to queued, then applies
+     * `onMessageArrival` as `send` does. Changes nothing when no mail was stale.
+     */
+    const requeueStale = Effect.fn('Inbox.requeueStale')(function* (seat: string, timeoutMillis: number) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* Effect.gen(function* () {
+        const row = yield* findSeat(seat);
+        if (row._tag === 'None') {
+          return yield* new SeatNotFound({ seat });
+        }
+        const moved = yield* sql<{ id: number }>`
+          UPDATE messages SET state = 'queued', delivered_at = NULL
+          WHERE seat = ${seat} AND state = 'delivered' AND delivered_at <= ${now - timeoutMillis}
+          RETURNING id
+        `;
+        if (moved.length === 0) {
+          const none: RequeueResult = { requeued: 0, action: undefined };
+          return none;
+        }
+        const action = onMessageArrival(row.value.state);
+        if (action._tag === 'RingDoorbell') {
+          yield* setState(seat, action.nextSeatState, now);
+        }
+        const result: RequeueResult = { requeued: moved.length, action };
         return result;
       }).pipe(sql.withTransaction);
     });
@@ -418,6 +453,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       openSession,
       recordSessionId,
       send,
+      requeueStale,
       seatEvent,
       wakingTimedOut,
       takeMail,
