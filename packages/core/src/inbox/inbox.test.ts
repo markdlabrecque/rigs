@@ -276,6 +276,29 @@ describe('Inbox', () => {
     }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
   );
 
+  it.effect('lists the messages to or from a team, oldest first', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a', { ...seatRecord, team: 't1' });
+      yield* inbox.registerSeat('b', { ...seatRecord, team: 't1' });
+      yield* inbox.registerSeat('c', { ...seatRecord, team: 't2' });
+      yield* inbox.registerSeat('d', { ...seatRecord, team: 't2' });
+      yield* inbox.send('a', 'user', 'm1');
+      yield* inbox.send('c', 'd', 'other team');
+      yield* inbox.send('c', 'a', 'from t1 to t2');
+      yield* inbox.send('b', 'c', 'm3');
+      const rows = yield* inbox.teamMessages('t1');
+      expect(rows.map((r) => [r.seat, r.sender, r.body])).toEqual([
+        ['a', 'user', 'm1'],
+        ['c', 'a', 'from t1 to t2'],
+        ['b', 'c', 'm3'],
+      ]);
+      expect(rows.map((r) => r.id)).toEqual(rows.map((r) => r.id).toSorted((x, y) => x - y));
+      expect((yield* inbox.teamMessages('t2')).map((r) => r.body)).toEqual(['other team', 'from t1 to t2', 'm3']);
+      expect(yield* inbox.teamMessages('none')).toEqual([]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('stores team and account and lists a team', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;

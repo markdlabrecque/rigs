@@ -25,6 +25,7 @@ import {
   postToolUse,
   ps,
   seatGuidance,
+  teamMessages,
   promptSubmit,
   sendMessage,
   sessionStart,
@@ -749,6 +750,27 @@ describe('down and ps', () => {
       yield* sessionStart('a@t', startInput('c1', 'startup', '/x.jsonl'));
       expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind', transcript_path: '/x.jsonl' });
       expect(yield* Effect.flip(seatGuidance('nope'))).toMatchObject({ _tag: 'SeatNotFound', seat: 'nope' });
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('lists a team message log', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a@t', seatIn('t'));
+      yield* inbox.registerSeat('z@u', seatIn('u'));
+      const sent = yield* sendMessage({ from: 'user', to: 'a@t', body: 'hi' });
+      yield* sendMessage({ from: 'user', to: 'z@u', body: 'no' });
+      const { messages } = yield* teamMessages('t');
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        id: Number(sent.id),
+        sender: 'user',
+        recipient: 'a@t',
+        body: 'hi',
+        delivered_at: null,
+      });
+      expect((yield* teamMessages('nope')).messages).toEqual([]);
     }).pipe(Effect.provide(fake.layer));
   });
 

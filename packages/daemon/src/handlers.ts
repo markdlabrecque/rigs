@@ -349,6 +349,23 @@ export const seatGuidance = Effect.fn('handlers.seatGuidance')(function* (seat: 
   return { seat: row.name, guidance: row.guidance, transcript_path: transcriptPath ?? null };
 });
 
+/** Every message to or from the team's seats, oldest first. */
+export const teamMessages = Effect.fn('handlers.teamMessages')(function* (team: string) {
+  const inbox = yield* Inbox;
+  const rows = yield* inbox.teamMessages(team);
+  return {
+    messages: rows.map((row) => ({
+      id: row.id,
+      sender: row.sender,
+      recipient: row.seat,
+      body: row.body,
+      state: row.state,
+      created_at: row.created_at,
+      delivered_at: row.delivered_at,
+    })),
+  };
+});
+
 // Errors the API does not declare (unknown seat, host or database failures) become 500s.
 const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
   handlers.handle('send', ({ payload }) => sendMessage(payload).pipe(Effect.orDie)),
@@ -386,7 +403,8 @@ const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
         Effect.catch((error) => (error._tag === 'AccountNeedsLauncher' ? Effect.fail(error) : Effect.die(error))),
       ),
     )
-    .handle('down', ({ payload }) => down(payload).pipe(Effect.orDie)),
+    .handle('down', ({ payload }) => down(payload).pipe(Effect.orDie))
+    .handle('messages', ({ params }) => teamMessages(params.team).pipe(Effect.orDie)),
 );
 
 /** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */

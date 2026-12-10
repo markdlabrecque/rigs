@@ -90,6 +90,17 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       execute: (team) =>
         sql`SELECT name, state, updated_at, cwd, runtime, team, account, guidance FROM seats WHERE team = ${team} ORDER BY name`,
     });
+    const listTeamMessages = SqlSchema.findAll({
+      Request: Schema.String,
+      Result: MessageRow,
+      execute: (team) => sql`
+        SELECT m.id, m.seat, m.sender, m.body, m.state, m.created_at, m.delivered_at
+        FROM messages m
+        WHERE m.seat IN (SELECT name FROM seats WHERE team = ${team})
+          OR m.sender IN (SELECT name FROM seats WHERE team = ${team})
+        ORDER BY m.id
+      `,
+    });
     const countRows = SqlSchema.findAll({
       Request: Schema.Void,
       Result: Schema.Struct({ seat: Schema.String, state: MessageState, n: Schema.Number }),
@@ -414,6 +425,11 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return yield* listTeamSeats(team);
     });
 
+    /** Every message to or from a seat of the team, oldest first. Unknown teams give none. */
+    const teamMessages = Effect.fn('Inbox.teamMessages')(function* (team: string) {
+      return yield* listTeamMessages(team);
+    });
+
     /** Per seat, how many messages are in each state; zero when none. Seats without messages are included. */
     const messageCounts = Effect.fn('Inbox.messageCounts')(function* () {
       const [seatRows, rows] = yield* Effect.all([listSeats(), countRows()]);
@@ -464,6 +480,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       latestTranscriptPath,
       resumeSessionId,
       seatsOfTeam,
+      teamMessages,
       messageCounts,
       endSessions,
       seats,
