@@ -247,7 +247,12 @@ describe('Inbox', () => {
   it.effect('migrates a database at 0004 and keeps its seats', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { '0005_seat_team': _team, '0006_seat_guidance': _guidance, ...upTo4 } = inboxMigrationRecord;
+      const {
+        '0005_seat_team': _team,
+        '0006_seat_guidance': _guidance,
+        '0007_session_stopped': _stopped,
+        ...upTo4
+      } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo4) });
       yield* sql`INSERT INTO seats (name, state, updated_at, cwd, runtime) VALUES ('old', 'idle', 5, '/w', 'claude-code')`;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
@@ -315,6 +320,77 @@ describe('Inbox', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('migrates a database at 0006 and adds the stopped column', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { '0007_session_stopped': _stopped, ...upTo6 } = inboxMigrationRecord;
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo6) });
+      yield* sql`INSERT INTO seats (name, state, updated_at) VALUES ('old', 'idle', 5)`;
+      yield* sql`INSERT INTO sessions (seat, claude_session_id, terminal, started_at) VALUES ('old', 'c1', 't', 1)`;
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
+      expect(yield* sql`SELECT claude_session_id, stopped FROM sessions`).toEqual([
+        { claude_session_id: 'c1', stopped: null },
+      ]);
+      const inbox = yield* Inbox;
+      expect(yield* inbox.resumeSessionId('old')).toBe('c1');
+    }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
+  );
+
+  describe('resumeSessionId', () => {
+    it.effect('returns the id after a crash, undefined when the crashed session has none', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        yield* registerIdle(inbox, 'a');
+        yield* inbox.openSession('a', 't1');
+        yield* inbox.recordSessionId('a', 'c1');
+        yield* inbox.seatEvent('a', finished);
+        expect(yield* inbox.resumeSessionId('a')).toBe('c1');
+        yield* registerIdle(inbox, 'b');
+        yield* inbox.openSession('b', 't2');
+        yield* inbox.seatEvent('b', finished);
+        expect(yield* inbox.resumeSessionId('b')).toBeUndefined();
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('falls back to an older session id when the latest has none', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        const sql = yield* SqlClient.SqlClient;
+        yield* registerIdle(inbox, 'a');
+        yield* inbox.openSession('a', 't1');
+        yield* inbox.recordSessionId('a', 'c1');
+        yield* sql`UPDATE sessions SET ended_at = 2 WHERE seat = 'a'`;
+        yield* inbox.openSession('a', 't2');
+        expect(yield* inbox.resumeSessionId('a')).toBe('c1');
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('is undefined after down, and for an unknown seat', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        const sql = yield* SqlClient.SqlClient;
+        yield* registerIdle(inbox, 'a');
+        yield* inbox.openSession('a', 't1');
+        yield* inbox.recordSessionId('a', 'c1');
+        yield* inbox.endSessions('a');
+        expect(yield* inbox.resumeSessionId('a')).toBeUndefined();
+        expect(yield* sql`SELECT stopped FROM sessions`).toEqual([{ stopped: 1 }]);
+        expect(yield* inbox.resumeSessionId('zz')).toBeUndefined();
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('leaves stopped null on a Finished event', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        const sql = yield* SqlClient.SqlClient;
+        yield* registerIdle(inbox, 'a');
+        yield* inbox.openSession('a', 't1');
+        yield* inbox.seatEvent('a', finished);
+        expect(yield* sql`SELECT stopped FROM sessions`).toEqual([{ stopped: null }]);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+  });
+
   it.effect('migrates a phase 1 database without losing rows', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -323,6 +399,7 @@ describe('Inbox', () => {
         '0004_create_sessions': _sessions,
         '0005_seat_team': _team,
         '0006_seat_guidance': _guidance,
+        '0007_session_stopped': _stopped,
         ...phase1
       } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(phase1) });
