@@ -4,6 +4,7 @@ import { SqliteMigrator } from '@effect/sql-sqlite-bun';
 
 import { MessageState, SeatRuntime, SeatState } from '../seat.ts';
 import { Schema } from 'effect';
+import { Account } from '../team-spec.ts';
 
 /** A row of the `seats` table. `updated_at` is epoch milliseconds. */
 export const SeatRow = Schema.Struct({
@@ -12,6 +13,9 @@ export const SeatRow = Schema.Struct({
   updated_at: Schema.Number,
   cwd: Schema.NullOr(Schema.String),
   runtime: Schema.NullOr(SeatRuntime),
+  team: Schema.NullOr(Schema.String),
+  account: Schema.NullOr(Account),
+  guidance: Schema.NullOr(Schema.String),
 });
 export type SeatRow = typeof SeatRow.Type;
 
@@ -80,6 +84,17 @@ const addSeatRecord = Effect.gen(function* () {
   yield* sql`ALTER TABLE seats ADD COLUMN runtime TEXT`;
 });
 
+const addSeatTeam = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE seats ADD COLUMN team TEXT`;
+  yield* sql`ALTER TABLE seats ADD COLUMN account TEXT`;
+});
+
+const addSeatGuidance = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE seats ADD COLUMN guidance TEXT`;
+});
+
 const createSessions = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
@@ -101,6 +116,8 @@ export const inboxMigrationRecord = {
   '0002_create_stop_blocks': createStopBlocks,
   '0003_seat_record': addSeatRecord,
   '0004_create_sessions': createSessions,
+  '0005_seat_team': addSeatTeam,
+  '0006_seat_guidance': addSeatGuidance,
 };
 
 /** Runs the inbox migrations; provide it above `Inbox.layer` so startup leaves a migrated database. */

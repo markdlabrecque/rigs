@@ -4,8 +4,20 @@ import { Schema } from 'effect';
 import {
   SendRequest,
   SendResponse,
-  StartSeatRequest,
-  StartSeatResponse,
+  AccountNeedsLauncher,
+  TeamRunning,
+  DownRequest,
+  DownResponse,
+  InboxListResponse,
+  InboxMessageNotFound,
+  InboxMessageRequest,
+  InboxMessageResponse,
+  InboxWrongState,
+  PsResponse,
+  SeatGuidanceResponse,
+  SeatNotFound,
+  UpRequest,
+  UpResponse,
   PostToolUseInput,
   PostToolUseReply,
   SessionStartInput,
@@ -18,6 +30,20 @@ import {
 
 export const MessagesGroup = HttpApiGroup.make('messages').add(
   HttpApiEndpoint.post('send', '/messages', { payload: SendRequest, success: SendResponse }),
+);
+
+export const InboxGroup = HttpApiGroup.make('inbox').add(
+  HttpApiEndpoint.get('list', '/inbox', { query: { seat: Schema.String }, success: InboxListResponse }),
+  HttpApiEndpoint.post('claim', '/inbox/claim', {
+    payload: InboxMessageRequest,
+    success: InboxMessageResponse,
+    error: [InboxMessageNotFound, InboxWrongState],
+  }),
+  HttpApiEndpoint.post('done', '/inbox/done', {
+    payload: InboxMessageRequest,
+    success: InboxMessageResponse,
+    error: [InboxMessageNotFound, InboxWrongState],
+  }),
 );
 
 export const HooksGroup = HttpApiGroup.make('hooks').add(
@@ -44,7 +70,26 @@ export const HooksGroup = HttpApiGroup.make('hooks').add(
 );
 
 export const SeatsGroup = HttpApiGroup.make('seats').add(
-  HttpApiEndpoint.post('start', '/seats', { payload: StartSeatRequest, success: StartSeatResponse }),
+  HttpApiEndpoint.get('ps', '/seats', { success: PsResponse }),
+  HttpApiEndpoint.get('get', '/seats/:seat', {
+    params: { seat: Schema.String },
+    success: SeatGuidanceResponse,
+    error: SeatNotFound,
+  }),
 );
 
-export const RigsApi = HttpApi.make('rigs').add(MessagesGroup).add(HooksGroup).add(SeatsGroup);
+export const TeamsGroup = HttpApiGroup.make('teams').add(
+  HttpApiEndpoint.post('up', '/teams/up', {
+    payload: UpRequest,
+    success: UpResponse,
+    error: [TeamRunning, AccountNeedsLauncher],
+  }),
+  HttpApiEndpoint.post('down', '/teams/down', { payload: DownRequest, success: DownResponse }),
+);
+
+export const RigsApi = HttpApi.make('rigs')
+  .add(MessagesGroup)
+  .add(InboxGroup)
+  .add(HooksGroup)
+  .add(SeatsGroup)
+  .add(TeamsGroup);

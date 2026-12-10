@@ -1,5 +1,5 @@
 import { Effect, Layer, Option, Result, Schema, Stream } from 'effect';
-import { Blocked, Finished, TurnEnded, TurnStarted } from '@rigs/core';
+import { Blocked, Finished, hcName, TurnEnded, TurnStarted } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
 import { connect } from './hc-rpc.ts';
@@ -7,7 +7,7 @@ import type { HcConnection } from './hc-rpc.ts';
 import { HostError, TerminalHost } from './terminal-host.ts';
 import type { SeatStatus } from './terminal-host.ts';
 
-/** Every seat's terminal carries this label, set to the seat name, so a subscription can find it. */
+/** Every seat's terminal carries this label, set to the seat's hc name, so a subscription can find it. */
 export const SEAT_LABEL = 'rigs-seat';
 
 /** `$XDG_RUNTIME_DIR/herdr-core/<HC_SESSION>.sock`. */
@@ -120,18 +120,18 @@ export const makeHcHost = (options: HcOptions) =>
         .call('terminal.run', {
           argv: launchOptions.argv,
           cwd: launchOptions.cwd,
-          name: launchOptions.seat,
-          labels: { [SEAT_LABEL]: launchOptions.seat },
+          name: hcName(launchOptions.seat),
+          labels: { [SEAT_LABEL]: hcName(launchOptions.seat) },
           no_parent: true,
           no_notify: true,
         })
         .pipe(Effect.flatMap(decodeRunReply));
 
     const send: TerminalHost['Service']['send'] = (seat, text) =>
-      main.call('terminal.send', { terminal: seat, text }).pipe(Effect.asVoid);
+      main.call('terminal.send', { terminal: hcName(seat), text }).pipe(Effect.asVoid);
 
     const status: TerminalHost['Service']['status'] = (seat) =>
-      main.call('terminal.get', { terminal: seat }).pipe(
+      main.call('terminal.get', { terminal: hcName(seat) }).pipe(
         Effect.flatMap(decodeFacts),
         Effect.map((facts): SeatStatus => ({
           live: facts.state === 'live',
@@ -143,7 +143,7 @@ export const makeHcHost = (options: HcOptions) =>
       );
 
     const kill: TerminalHost['Service']['kill'] = (seat) =>
-      main.call('terminal.kill', { terminal: seat }).pipe(Effect.asVoid);
+      main.call('terminal.kill', { terminal: hcName(seat) }).pipe(Effect.asVoid);
 
     // A terminal filter needs an existing terminal, so filter on the label set at launch. Events flood a
     // connection, so each subscription gets its own.
@@ -153,7 +153,7 @@ export const makeHcHost = (options: HcOptions) =>
           Effect.gen(function* () {
             const connection = yield* connect(options.socketPath);
             yield* hello(connection);
-            yield* connection.call('events.subscribe', { labels: { [SEAT_LABEL]: seat } });
+            yield* connection.call('events.subscribe', { labels: { [SEAT_LABEL]: hcName(seat) } });
             return connection.notifications.pipe(
               Stream.filter((note) => note.method === 'event'),
               Stream.filterMap((note) => {

@@ -1,13 +1,12 @@
 import { rmSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { BunHttpServer, BunRuntime } from '@effect/platform-bun';
 import { HttpApiBuilder } from 'effect/http-api';
 import { HttpRouter } from 'effect/http';
 import { Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import { resolveSocketPath } from '@rigs/api/schemas';
+import { resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
 import { Inbox, InboxMigrations } from '@rigs/core';
 
 import { DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
@@ -18,11 +17,19 @@ import { writeHookSettings } from './settings.ts';
 
 const env = process.env;
 const socket = resolveSocketPath(env);
-const stateDir = env['RIGS_STATE_DIR'] ?? join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'rigs');
+const stateDir = resolveStateDir(env);
 // Seats live in a Rigs-owned hc session, never the person's default one.
 const hcEnv = { ...env, HC_SESSION: env['HC_SESSION'] ?? 'rigs' };
 
-const settingsFile = writeHookSettings(stateDir, { hookBinary: env['RIG_HOOK'] ?? 'rig-hook', socket });
+const rigPath = env['RIG_BIN'] ?? Bun.which('rig') ?? '';
+if (!isAbsolute(rigPath)) {
+  process.stderr.write(
+    'rigs-daemon: cannot find the rig binary. Set RIG_BIN to its absolute path, or put rig on PATH.\n',
+  );
+  process.exit(1);
+}
+
+const settingsFile = writeHookSettings(stateDir, { hookBinary: env['RIG_HOOK'] ?? 'rig-hook', rigPath, socket });
 
 // A socket file left by a crashed daemon would make the bind fail.
 rmSync(socket, { force: true });
@@ -34,7 +41,9 @@ const wakingMs = Number(env['RIGS_WAKING_TIMEOUT_MS']);
 const FollowerLive = SeatFollower.layerWith({
   wakingTimeout: Number.isFinite(wakingMs) && wakingMs > 0 ? wakingMs : DEFAULT_WAKING_TIMEOUT,
 }).pipe(
-  Layer.provideMerge(Layer.mergeAll(InboxLive, HostLive, Layer.succeed(LaunchConfig, { settingsFile, env: hcEnv }))),
+  Layer.provideMerge(
+    Layer.mergeAll(InboxLive, HostLive, Layer.succeed(LaunchConfig, { settingsFile, socket, rigPath, env: hcEnv })),
+  ),
 );
 
 // Seats are checked against the host before the server starts accepting requests.

@@ -1,4 +1,6 @@
+import { homedir } from 'node:os';
 import { Effect, Schema, SchemaGetter } from 'effect';
+import { TeamSpec } from '@rigs/core';
 
 /** Fields every Claude Code hook input carries. Unknown extra fields are ignored when decoding. */
 const hookBase = {
@@ -124,17 +126,118 @@ export const SendResponse = Schema.Struct({
 });
 export type SendResponse = typeof SendResponse.Type;
 
-export const StartSeatRequest = Schema.Struct({
-  seat: Schema.String,
-  cwd: Schema.String,
-});
-export type StartSeatRequest = typeof StartSeatRequest.Type;
+/** `POST /teams/up` takes the decoded team spec, with paths already resolved. */
+export const UpRequest = TeamSpec;
+export type UpRequest = typeof UpRequest.Type;
 
-export const StartSeatResponse = Schema.Struct({
-  seat: Schema.String,
-  state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
+export const UpResponse = Schema.Struct({
+  team: Schema.String,
+  seats: Schema.Array(
+    Schema.Struct({
+      /** The seat's address, `name@team`. */
+      seat: Schema.String,
+      state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
+      cwd: Schema.String,
+    }),
+  ),
 });
-export type StartSeatResponse = typeof StartSeatResponse.Type;
+export type UpResponse = typeof UpResponse.Type;
+
+export const DownRequest = Schema.Struct({ team: Schema.String });
+export type DownRequest = typeof DownRequest.Type;
+
+export const DownResponse = Schema.Struct({
+  team: Schema.String,
+  /** The seats `down` stopped, by address. Empty for an unknown team. */
+  seats: Schema.Array(Schema.String),
+});
+export type DownResponse = typeof DownResponse.Type;
+
+const MessageStateSchema = Schema.Literals(['queued', 'delivered', 'claimed', 'done']);
+
+/** `GET /inbox`: the seat's delivered and claimed mail, oldest first. Queued mail is marked delivered by the call. */
+export const InboxListResponse = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      id: Schema.Number,
+      sender: Schema.String,
+      body: Schema.String,
+      state: MessageStateSchema,
+    }),
+  ),
+});
+export type InboxListResponse = typeof InboxListResponse.Type;
+
+/** Body of `POST /inbox/claim` and `POST /inbox/done`: one of the seat's messages. */
+export const InboxMessageRequest = Schema.Struct({ seat: Schema.String, id: Schema.Number });
+export type InboxMessageRequest = typeof InboxMessageRequest.Type;
+
+/** The message after `claim` or `done`. */
+export const InboxMessageResponse = Schema.Struct({ id: Schema.Number, state: MessageStateSchema });
+export type InboxMessageResponse = typeof InboxMessageResponse.Type;
+
+const SeatStateSchema = Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']);
+
+/** `GET /seats`: every seat, grouped by team. Seats with no team are in the group whose `team` is null. */
+export const PsResponse = Schema.Struct({
+  teams: Schema.Array(
+    Schema.Struct({
+      team: Schema.NullOr(Schema.String),
+      seats: Schema.Array(
+        Schema.Struct({
+          seat: Schema.String,
+          state: SeatStateSchema,
+          inbox: Schema.Struct({
+            queued: Schema.Number,
+            delivered: Schema.Number,
+            claimed: Schema.Number,
+            done: Schema.Number,
+          }),
+        }),
+      ),
+    }),
+  ),
+});
+export type PsResponse = typeof PsResponse.Type;
+
+/** A seat's stored guidance; null when the seat has none. */
+export const SeatGuidanceResponse = Schema.Struct({ seat: Schema.String, guidance: Schema.NullOr(Schema.String) });
+export type SeatGuidanceResponse = typeof SeatGuidanceResponse.Type;
+
+/** The seat is not registered. */
+export class SeatNotFound extends Schema.TaggedError<SeatNotFound>()(
+  'SeatNotFound',
+  { seat: Schema.String },
+  { httpApiStatus: 404 },
+) {}
+
+/** `up` found seats of the team that are registered and not dead. Nothing was started. */
+export class TeamRunning extends Schema.TaggedError<TeamRunning>()(
+  'TeamRunning',
+  { team: Schema.String, seats: Schema.Array(Schema.String) },
+  { httpApiStatus: 409 },
+) {}
+
+/** `up` needs an account pin, which only the launcher (`RIGS_CLAUDE`) understands. Nothing was started. */
+export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLauncher>()(
+  'AccountNeedsLauncher',
+  { seats: Schema.Array(Schema.String), message: Schema.String },
+  { httpApiStatus: 400 },
+) {}
+
+/** The id is unknown, or the message belongs to another seat. */
+export class InboxMessageNotFound extends Schema.TaggedError<InboxMessageNotFound>()(
+  'InboxMessageNotFound',
+  { seat: Schema.String, id: Schema.Number },
+  { httpApiStatus: 404 },
+) {}
+
+/** The message is not in the state the move needs (`claim` needs delivered, `done` needs claimed). */
+export class InboxWrongState extends Schema.TaggedError<InboxWrongState>()(
+  'InboxWrongState',
+  { id: Schema.Number, state: MessageStateSchema, expected: MessageStateSchema },
+  { httpApiStatus: 409 },
+) {}
 
 /**
  * Where the daemon listens: `RIGS_SOCKET` if set, else `rigs.sock` under `XDG_RUNTIME_DIR`, else under `/tmp`.
@@ -147,4 +250,17 @@ export const resolveSocketPath = (env: Readonly<Record<string, string | undefine
   }
   const runtimeDir = env['XDG_RUNTIME_DIR'];
   return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/rigs.sock`;
+};
+
+/**
+ * The folder for daemon state (database, pid file, log): `RIGS_STATE_DIR` if set, else `rigs` under
+ * `XDG_STATE_HOME`, else `~/.local/state/rigs`.
+ */
+export const resolveStateDir = (env: Readonly<Record<string, string | undefined>>): string => {
+  const explicit = env['RIGS_STATE_DIR'];
+  if (explicit !== undefined) {
+    return explicit;
+  }
+  const stateHome = env['XDG_STATE_HOME'];
+  return `${stateHome !== undefined ? stateHome : `${homedir()}/.local/state`}/rigs`;
 };
