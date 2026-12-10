@@ -11,6 +11,7 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
+    "@rigs/core": "workspace:*",
     "effect": "4.2.1"
   }
 }

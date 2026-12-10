@@ -6,6 +6,10 @@ import {
   SendResponse,
   StartSeatRequest,
   StartSeatResponse,
+  AccountNeedsLauncher,
+  TeamRunning,
+  UpRequest,
+  UpResponse,
   PostToolUseInput,
   PostToolUseReply,
   SessionStartInput,
@@ -47,4 +51,12 @@ export const SeatsGroup = HttpApiGroup.make('seats').add(
   HttpApiEndpoint.post('start', '/seats', { payload: StartSeatRequest, success: StartSeatResponse }),
 );
 
-export const RigsApi = HttpApi.make('rigs').add(MessagesGroup).add(HooksGroup).add(SeatsGroup);
+export const TeamsGroup = HttpApiGroup.make('teams').add(
+  HttpApiEndpoint.post('up', '/teams/up', {
+    payload: UpRequest,
+    success: UpResponse,
+    error: [TeamRunning, AccountNeedsLauncher],
+  }),
+);
+
+export const RigsApi = HttpApi.make('rigs').add(MessagesGroup).add(HooksGroup).add(SeatsGroup).add(TeamsGroup);
