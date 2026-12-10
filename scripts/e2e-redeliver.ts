@@ -12,8 +12,10 @@
  *
  * It starts an hc core and the daemon (with RIGS_REDELIVERY_TIMEOUT_MS=20000) in a temporary HC_SESSION and state
  * folder, starts one seat, then checks that:
- *   1. a message the seat answers but does not claim is handed over again: the seat's reply shows up in the pane a
- *      second time, and the database shows the message delivered again (delivered_at changed), and
+ *   1. a message the seat answers but does not claim is handed over again: the database shows it delivered again
+ *      (delivered_at later than the first delivery), and the seat's reply shows up in the pane a second time.
+ *      The seat guidance says to ignore an id already handled, so this message tells the seat to reply on every
+ *      delivery; and
  *   2. a message the seat claims is not: its reply shows up exactly once after the timeout has passed, and the
  *      database never has it back in `queued`.
  * Claude Code does not render hook context in the pane, so deliveries are counted by the seat's replies. Each reply
@@ -81,14 +83,25 @@ await h.main(async () => {
   log('seat is idle');
 
   // Message 1: answered but never claimed, so the daemon requeues it and hands it over again.
-  const unclaimed = makeMarker('SEEN', 'Do NOT run rig inbox claim or rig inbox done for this message.');
+  const unclaimed = makeMarker(
+    'SEEN',
+    'Do NOT run rig inbox claim or rig inbox done for this message. Reply every time this message reaches you, even if you have answered it before.',
+  );
   const unclaimedId = await send(unclaimed.ask);
   await waitFor('the first reply', 180_000, (pane) => countOf(pane, unclaimed.marker) >= 1);
   const firstDelivery = row(unclaimedId)?.delivered_at ?? undefined;
   log(`first reply seen; message ${unclaimedId} delivered_at ${firstDelivery}`);
+  const redeliveryTimeoutMs = REDELIVERY_MS * 4 + 120_000;
+  await h.until(`the database to show message ${unclaimedId} delivered again`, redeliveryTimeoutMs, async () => {
+    const current = row(unclaimedId)?.delivered_at;
+    return firstDelivery !== undefined && current !== null && current !== undefined && current > firstDelivery
+      ? current
+      : undefined;
+  });
+  log(`message ${unclaimedId} delivered again`);
   const again = await waitFor(
     `message ${unclaimedId} to be handed over again`,
-    REDELIVERY_MS * 4 + 120_000,
+    redeliveryTimeoutMs,
     (pane) => countOf(pane, unclaimed.marker) >= 2,
   );
   h.check(
