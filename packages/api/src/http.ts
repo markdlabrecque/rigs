@@ -14,6 +14,8 @@ import {
   InboxMessageResponse,
   InboxWrongState,
   PsResponse,
+  SeatGuidanceResponse,
+  SeatNotFound,
   UpRequest,
   UpResponse,
   PostToolUseInput,
@@ -67,7 +69,14 @@ export const HooksGroup = HttpApiGroup.make('hooks').add(
   }),
 );
 
-export const SeatsGroup = HttpApiGroup.make('seats').add(HttpApiEndpoint.get('ps', '/seats', { success: PsResponse }));
+export const SeatsGroup = HttpApiGroup.make('seats').add(
+  HttpApiEndpoint.get('ps', '/seats', { success: PsResponse }),
+  HttpApiEndpoint.get('get', '/seats/:seat', {
+    params: { seat: Schema.String },
+    success: SeatGuidanceResponse,
+    error: SeatNotFound,
+  }),
+);
 
 export const TeamsGroup = HttpApiGroup.make('teams').add(
   HttpApiEndpoint.post('up', '/teams/up', {
