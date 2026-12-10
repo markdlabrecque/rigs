@@ -2,6 +2,8 @@ import {
   PostToolUseInput,
   PostToolUseReply,
   resolveSocketPath,
+  SessionStartInput,
+  SessionStartReply,
   StopInput,
   StopReply,
   UserPromptSubmitInput,
@@ -79,16 +81,22 @@ const MODES = {
     reply: PostToolUseReply,
     name: 'PostToolUse',
   },
+  'session-start': {
+    path: '/hooks/session-start',
+    input: SessionStartInput,
+    reply: SessionStartReply,
+    name: 'SessionStart',
+  },
   stop: { path: '/hooks/stop', input: StopInput, reply: StopReply, name: 'Stop' },
 } as const;
 
 const run = async (argv: ReadonlyArray<string>, env: Env): Promise<string> => {
   const event = argv[0];
-  if (event === 'prompt-submit' || event === 'post-tool-use' || event === 'stop') {
+  if (event === 'prompt-submit' || event === 'post-tool-use' || event === 'session-start' || event === 'stop') {
     return forward(MODES[event], await Bun.stdin.text(), env);
   }
   throw new HookError(
-    `rig-hook: unknown event ${event === undefined ? '(none)' : `"${event}"`}; expected prompt-submit, post-tool-use or stop`,
+    `rig-hook: unknown event ${event === undefined ? '(none)' : `"${event}"`}; expected prompt-submit, post-tool-use, session-start or stop`,
   );
 };
 

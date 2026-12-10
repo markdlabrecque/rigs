@@ -4,13 +4,13 @@ import { SqlClient, SqlSchema } from 'effect/sql';
 import { onMessageArrival } from '../arrival.ts';
 import type { ArrivalAction } from '../arrival.ts';
 import { MessageRow, SeatRow } from './schema.ts';
-import type { SeatState } from '../seat.ts';
+import type { SeatRuntime, SeatState } from '../seat.ts';
 
 /** What hc told us about a seat, independent of hc's wire format. */
 export const TurnStarted = Schema.TaggedStruct('TurnStarted', {});
 export const Blocked = Schema.TaggedStruct('Blocked', {});
 export const TurnEnded = Schema.TaggedStruct('TurnEnded', {});
-export const Finished = Schema.TaggedStruct('Finished', {});
+export const Finished = Schema.TaggedStruct('Finished', { exitCode: Schema.NullOr(Schema.Number) });
 export const SeatEvent = Schema.Union([TurnStarted, Blocked, TurnEnded, Finished]);
 export type SeatEvent = typeof SeatEvent.Type;
 
@@ -55,7 +55,12 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     const findSeat = SqlSchema.findOneOption({
       Request: Schema.String,
       Result: SeatRow,
-      execute: (name) => sql`SELECT name, state, updated_at FROM seats WHERE name = ${name}`,
+      execute: (name) => sql`SELECT name, state, updated_at, cwd, runtime FROM seats WHERE name = ${name}`,
+    });
+    const listSeats = SqlSchema.findAll({
+      Request: Schema.Void,
+      Result: SeatRow,
+      execute: () => sql`SELECT name, state, updated_at, cwd, runtime FROM seats ORDER BY name`,
     });
     const queuedFor = SqlSchema.findAll({
       Request: Schema.String,
@@ -84,12 +89,35 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       sql`UPDATE seats SET state = ${state}, updated_at = ${now} WHERE name = ${name}`;
 
     /** Adds a seat as idle, or puts an existing one back to idle. */
-    const registerSeat = Effect.fn('Inbox.registerSeat')(function* (name: string) {
+    const registerSeat = Effect.fn('Inbox.registerSeat')(function* (
+      name: string,
+      record: { readonly cwd: string; readonly runtime: SeatRuntime },
+    ) {
       const now = yield* Clock.currentTimeMillis;
       yield* sql`
-        INSERT INTO seats (name, state, updated_at) VALUES (${name}, 'idle', ${now})
-        ON CONFLICT (name) DO UPDATE SET state = 'idle', updated_at = excluded.updated_at
+        INSERT INTO seats (name, state, updated_at, cwd, runtime)
+        VALUES (${name}, 'idle', ${now}, ${record.cwd}, ${record.runtime})
+        ON CONFLICT (name) DO UPDATE SET
+          state = 'idle', updated_at = excluded.updated_at, cwd = excluded.cwd, runtime = excluded.runtime
       `.pipe(sql.withTransaction);
+    });
+
+    /** Opens a session row for a Claude process just launched in `terminal`. */
+    const openSession = Effect.fn('Inbox.openSession')(function* (seat: string, terminal: string) {
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`
+        INSERT INTO sessions (seat, terminal, started_at) VALUES (${seat}, ${terminal}, ${now})
+      `;
+    });
+
+    /** Sets the Claude session id on the seat's open session, replacing an older one. Returns whether a row changed. */
+    const recordSessionId = Effect.fn('Inbox.recordSessionId')(function* (seat: string, sessionId: string) {
+      const changed = yield* sql<{ id: number }>`
+        UPDATE sessions SET claude_session_id = ${sessionId}
+        WHERE seat = ${seat} AND ended_at IS NULL
+        RETURNING id
+      `;
+      return changed.length > 0;
     });
 
     /** Queues a message and decides in the same transaction whether to ring the seat's doorbell. */
@@ -138,6 +166,12 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
               return rung;
             }
           }
+        }
+        if (event._tag === 'Finished') {
+          yield* sql`
+            UPDATE sessions SET ended_at = ${now}, exit_code = ${event.exitCode}
+            WHERE seat = ${seat} AND ended_at IS NULL
+          `;
         }
         const next = nextState(event);
         if (row.value.state !== next) {
@@ -216,7 +250,23 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return row._tag === 'None' ? undefined : row.value.state;
     });
 
-    return { registerSeat, send, seatEvent, wakingTimedOut, takeMail, promptSubmitted, seatState };
+    /** Every seat row, oldest name first. */
+    const seats = Effect.fn('Inbox.seats')(function* () {
+      return yield* listSeats();
+    });
+
+    return {
+      seats,
+      registerSeat,
+      openSession,
+      recordSessionId,
+      send,
+      seatEvent,
+      wakingTimedOut,
+      takeMail,
+      promptSubmitted,
+      seatState,
+    };
   }),
 }) {
   static readonly layer = Layer.effect(Inbox, Inbox.make);

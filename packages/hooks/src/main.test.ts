@@ -131,6 +131,34 @@ describe('rig-hook', () => {
     }
   });
 
+  it('forwards session-start and prints {}', async () => {
+    const input = {
+      session_id: 's',
+      transcript_path: '/t',
+      cwd: '/w',
+      hook_event_name: 'SessionStart',
+      source: 'startup',
+    };
+    const paths: Array<string> = [];
+    const socket = join(dir, 'fake3.sock');
+    const server = Bun.serve({
+      unix: socket,
+      fetch: (request) => {
+        const url = new URL(request.url);
+        paths.push(url.pathname + url.search);
+        return Response.json({});
+      },
+    });
+    try {
+      const result = await runHook(['session-start'], JSON.stringify(input), { RIGS_SEAT: 'a', RIGS_SOCKET: socket });
+      expect(result.stderr).toBe('');
+      expect(result.stdout.trim()).toBe('{}');
+      expect(paths).toEqual(['/hooks/session-start?seat=a']);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   it('bundles without effect/http or effect/http-api', async () => {
     const built = await Bun.build({ entrypoints: [main], target: 'bun' });
     expect(built.success).toBe(true);

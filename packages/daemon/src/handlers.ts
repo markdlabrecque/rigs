@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from 'effect/http-api';
 import { Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import type { PostToolUseInput, SendRequest, StartSeatRequest, StopInput } from '@rigs/api/schemas';
+import type { PostToolUseInput, SendRequest, SessionStartInput, StartSeatRequest, StopInput } from '@rigs/api/schemas';
 import { Inbox } from '@rigs/core';
 import type { MessageRow } from '@rigs/core';
 
@@ -9,6 +9,7 @@ import { DOORBELL_LINE, SeatFollower } from './events.ts';
 
 export { DOORBELL_LINE };
 import { TerminalHost } from './host/index.ts';
+import { claudeCodeArgv, LaunchConfig } from './runtime/claude-code.ts';
 
 export const sendMessage = Effect.fn('handlers.send')(function* (request: SendRequest) {
   const inbox = yield* Inbox;
@@ -56,6 +57,16 @@ export const stop = Effect.fn('handlers.stop')(function* (seat: string, input: S
   return { decision: 'block' as const, reason: formatMail(mail) };
 });
 
+/** Records the Claude session id on the seat's open session. A seat with no open session is logged and ignored. */
+export const sessionStart = Effect.fn('handlers.sessionStart')(function* (seat: string, input: SessionStartInput) {
+  const inbox = yield* Inbox;
+  const recorded = yield* inbox.recordSessionId(seat, input.session_id);
+  if (!recorded) {
+    yield* Effect.logWarning(`SessionStart for ${seat} ignored: no open session`);
+  }
+  return {};
+});
+
 /**
  * Registers the seat, launches it and starts following its events. A seat that is already blocked at launch (the
  * trust dialog) is reported as blocked; the daemon does not wait for it.
@@ -64,8 +75,14 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   const inbox = yield* Inbox;
   const host = yield* TerminalHost;
   const follower = yield* SeatFollower;
-  yield* inbox.registerSeat(request.seat);
-  yield* host.launch({ seat: request.seat, cwd: request.cwd });
+  const config = yield* LaunchConfig;
+  yield* inbox.registerSeat(request.seat, { cwd: request.cwd, runtime: 'claude-code' });
+  const launched = yield* host.launch({
+    seat: request.seat,
+    cwd: request.cwd,
+    argv: claudeCodeArgv({ seat: request.seat, settingsFile: config.settingsFile, env: config.env }),
+  });
+  yield* inbox.openSession(request.seat, launched.terminal);
   yield* follower.follow(request.seat);
   const status = yield* host.status(request.seat);
   if (status.status === 'blocked') {
@@ -83,11 +100,12 @@ const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
   handlers
     .handle('promptSubmit', ({ query }) => promptSubmit(query.seat).pipe(Effect.orDie))
     .handle('postToolUse', ({ query, payload }) => postToolUse(query.seat, payload).pipe(Effect.orDie))
+    .handle('sessionStart', ({ query, payload }) => sessionStart(query.seat, payload).pipe(Effect.orDie))
     .handle('stop', ({ query, payload }) => stop(query.seat, payload).pipe(Effect.orDie)),
 );
 const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
   handlers.handle('start', ({ payload }) => startSeat(payload).pipe(Effect.orDie)),
 );
 
-/** The API's handlers. Needs `Inbox`, `TerminalHost` and `SeatFollower`. */
+/** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */
 export const HandlersLive = Layer.mergeAll(MessagesLive, HooksLive, SeatsLive);

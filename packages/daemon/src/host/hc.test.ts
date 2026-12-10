@@ -6,7 +6,6 @@ import { Effect, Schema, Stream } from 'effect';
 
 import { hcSocketPath, makeHcHost, toSeatEvent } from './hc.ts';
 import type { Json } from './hc-rpc.ts';
-import { buildLaunchArgv } from './launch.ts';
 
 const RequestSchema = Schema.Struct({
   id: Schema.Number,
@@ -60,15 +59,19 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const env = { CLAUDE_CONFIG_DIR: '/x', CLAUDECODE: '1', HOME: '/home/a', RIGS_CLAUDE: '/bin/router' };
+const argv = ['env', 'X=1', 'prog', '--flag'];
 
 describe('HcTerminalHost', () => {
   it.effect('says hello, launches with labels and no parent notes, and types without a condition', () =>
     Effect.gen(function* () {
-      const fake = startFake(dir, { 'terminal.get': { state: 'live', turn: 3, pid: 42, status: { state: 'idle' } } });
+      const fake = startFake(dir, {
+        'terminal.run': { address: 't7' },
+        'terminal.get': { state: 'live', turn: 3, pid: 42, status: { state: 'idle' } },
+      });
       yield* Effect.addFinalizer(() => Effect.sync(fake.stop));
-      const host = yield* makeHcHost({ socketPath: fake.path, settingsFile: '/s.json', env });
-      yield* host.launch({ seat: 'dev', cwd: '/work' });
+      const host = yield* makeHcHost({ socketPath: fake.path });
+      const launched = yield* host.launch({ seat: 'dev', cwd: '/work', argv });
+      expect(launched).toEqual({ terminal: 't7' });
       yield* host.send('dev', 'You have new messages.');
       const seatStatus = yield* host.status('dev');
       yield* host.kill('dev');
@@ -89,10 +92,10 @@ describe('HcTerminalHost', () => {
         no_parent: true,
         no_notify: true,
       });
-      expect(run?.['argv']).toEqual(buildLaunchArgv({ seat: 'dev', settingsFile: '/s.json', env }));
+      expect(run?.['argv']).toEqual(argv);
       expect(fake.requests[2]?.params).toEqual({ terminal: 'dev', text: 'You have new messages.' });
       expect(fake.requests[2]?.params).not.toHaveProperty('if');
-      expect(seatStatus).toEqual({ live: true, turn: 3, status: 'idle', pid: 42 });
+      expect(seatStatus).toEqual({ live: true, turn: 3, status: 'idle', pid: 42, exitCode: null });
     }).pipe(Effect.scoped),
   );
 
@@ -110,7 +113,7 @@ describe('HcTerminalHost', () => {
         { terminal: 't1', type: 'finished', data: { exit_code: null, signal: 9 } },
       ]);
       yield* Effect.addFinalizer(() => Effect.sync(fake.stop));
-      const host = yield* makeHcHost({ socketPath: fake.path, settingsFile: '/s.json', env });
+      const host = yield* makeHcHost({ socketPath: fake.path });
       const events = yield* host.events('dev').pipe(Stream.runCollect);
 
       expect(events.map((e) => e._tag)).toEqual([
@@ -121,6 +124,8 @@ describe('HcTerminalHost', () => {
         'TurnEnded',
         'Finished',
       ]);
+      expect(events.at(-1)).toEqual({ _tag: 'Finished', exitCode: null });
+      expect(toSeatEvent({ type: 'finished', data: { exit_code: 2 } })).toEqual({ _tag: 'Finished', exitCode: 2 });
       const subscribe = fake.requests.find((r) => r.method === 'events.subscribe');
       expect(subscribe?.params).toEqual({ labels: { 'rigs-seat': 'dev' } });
     }).pipe(Effect.scoped),
@@ -130,7 +135,7 @@ describe('HcTerminalHost', () => {
     Effect.gen(function* () {
       const fake = startFake(dir, {}, [status('working'), status('idle')]);
       yield* Effect.addFinalizer(() => Effect.sync(fake.stop));
-      const host = yield* makeHcHost({ socketPath: fake.path, settingsFile: '/s.json', env });
+      const host = yield* makeHcHost({ socketPath: fake.path });
       const events = yield* host.events('dev').pipe(Stream.runCollect);
       expect(events.map((e) => e._tag)).toEqual(['TurnStarted', 'TurnEnded']);
     }).pipe(Effect.scoped),
@@ -140,7 +145,7 @@ describe('HcTerminalHost', () => {
     Effect.gen(function* () {
       const fake = startFake(dir, {}, [status('working'), status('done'), status('idle')]);
       yield* Effect.addFinalizer(() => Effect.sync(fake.stop));
-      const host = yield* makeHcHost({ socketPath: fake.path, settingsFile: '/s.json', env });
+      const host = yield* makeHcHost({ socketPath: fake.path });
       const events = yield* host.events('dev').pipe(Stream.runCollect);
       expect(events.map((e) => e._tag)).toEqual(['TurnStarted', 'TurnEnded']);
     }).pipe(Effect.scoped),
@@ -163,7 +168,7 @@ describe('HcTerminalHost', () => {
         },
       });
       yield* Effect.addFinalizer(() => Effect.sync(() => listener.stop(true)));
-      const host = yield* makeHcHost({ socketPath: path, settingsFile: '/s.json', env });
+      const host = yield* makeHcHost({ socketPath: path });
       const failure = yield* host.send('dev', 'hi').pipe(Effect.flip);
       expect(failure.kind).toBe('blocked');
     }).pipe(Effect.scoped),
@@ -180,34 +185,6 @@ describe('toSeatEvent', () => {
     expect(toSeatEvent(status('error'))).toBeUndefined();
     expect(toSeatEvent({ type: 'title', data: {} })).toBeUndefined();
     expect(toSeatEvent('nonsense')).toBeUndefined();
-  });
-});
-
-describe('buildLaunchArgv', () => {
-  it('removes every CLAUDE* variable and keeps the rest', () => {
-    const argv = buildLaunchArgv({ seat: 'dev', settingsFile: '/s.json', env });
-    expect(argv).toEqual([
-      'env',
-      '-u',
-      'CLAUDECODE',
-      '-u',
-      'CLAUDE_CONFIG_DIR',
-      'RIGS_SEAT=dev',
-      '/bin/router',
-      '--settings',
-      '/s.json',
-    ]);
-    expect(argv).not.toContain('HOME');
-  });
-
-  it('defaults the launcher to claude', () => {
-    expect(buildLaunchArgv({ seat: 'a', settingsFile: 's', env: {} })).toEqual([
-      'env',
-      'RIGS_SEAT=a',
-      'claude',
-      '--settings',
-      's',
-    ]);
   });
 });
 

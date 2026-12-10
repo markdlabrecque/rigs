@@ -10,6 +10,8 @@ import { Effect, Layer } from 'effect';
 import { Inbox } from './inbox.ts';
 import { InboxMigrations } from './schema.ts';
 
+const seatRecord = { cwd: '/w', runtime: 'claude-code' } as const;
+
 const ITERATIONS = 40;
 const OPS = 30;
 
@@ -37,7 +39,7 @@ describe('Inbox races', () => {
       for (let i = 0; i < ITERATIONS; i++) {
         const random = rng(i + 1);
         const seat = `seat${i}`;
-        yield* inbox.registerSeat(seat);
+        yield* inbox.registerSeat(seat, seatRecord);
         yield* inbox.seatEvent(seat, { _tag: 'TurnStarted' });
         let sent = 0;
         const ops = Array.from({ length: OPS }, (_, n) => {
@@ -80,7 +82,7 @@ describe('Inbox races', () => {
       const inbox = yield* Inbox;
       for (let i = 0; i < ITERATIONS; i++) {
         const seat = `ring${i}`;
-        yield* inbox.registerSeat(seat);
+        yield* inbox.registerSeat(seat, seatRecord);
         yield* inbox.seatEvent(seat, { _tag: 'TurnStarted' });
         const results = yield* Effect.all(
           [

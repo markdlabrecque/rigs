@@ -12,6 +12,8 @@ export class HostError extends Data.TaggedError('HostError')<{
 export interface LaunchOptions {
   readonly seat: string;
   readonly cwd: string;
+  /** The program to run in the terminal. */
+  readonly argv: ReadonlyArray<string>;
 }
 
 export interface SeatStatus {
@@ -22,12 +24,14 @@ export interface SeatStatus {
   /** The program's own word (`idle`, `working`, `done`, `blocked`), if it ever said. */
   readonly status: string | null;
   readonly pid: number | null;
+  /** The program's exit code once it has ended, when the host reports one. */
+  readonly exitCode: number | null;
 }
 
 /** Where seats run. hc is the first implementation; the Herdr fallback must supply the same events. */
 export interface TerminalHostShape {
-  /** Starts the seat's claude in a new terminal, labelled so `events` can find it. */
-  readonly launch: (options: LaunchOptions) => Effect.Effect<void, HostError>;
+  /** Runs the given argv in a new terminal in cwd, labelled so `events` can find it. */
+  readonly launch: (options: LaunchOptions) => Effect.Effect<{ readonly terminal: string }, HostError>;
   /** Types one line into the seat. Never conditional: the host refuses a blocked seat itself. */
   readonly send: (seat: string, text: string) => Effect.Effect<void, HostError>;
   readonly status: (seat: string) => Effect.Effect<SeatStatus, HostError>;

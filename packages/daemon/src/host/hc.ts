@@ -1,8 +1,7 @@
-import { Effect, Layer, Result, Schema, Stream } from 'effect';
+import { Effect, Layer, Option, Result, Schema, Stream } from 'effect';
 import { Blocked, Finished, TurnEnded, TurnStarted } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
-import { buildLaunchArgv } from './launch.ts';
 import { connect } from './hc-rpc.ts';
 import type { HcConnection } from './hc-rpc.ts';
 import { HostError, TerminalHost } from './terminal-host.ts';
@@ -30,10 +29,15 @@ const TerminalFacts = Schema.Struct({
   state: Schema.String,
   turn: Schema.optional(Schema.Number),
   pid: Schema.optional(Schema.NullOr(Schema.Number)),
+  exit_code: Schema.optional(Schema.NullOr(Schema.Number)),
   status: Schema.optional(Schema.NullOr(Schema.Struct({ state: Schema.String }))),
 });
 
+const RunReply = Schema.Struct({ address: Schema.String });
+const FinishedData = Schema.Struct({ exit_code: Schema.optional(Schema.NullOr(Schema.Number)) });
+
 const decodeEvent = Schema.decodeUnknownOption(HcEvent);
+const decodeFinishedData = Schema.decodeUnknownOption(FinishedData);
 const decodeStatusData = Schema.decodeUnknownOption(StatusData);
 
 /**
@@ -50,7 +54,7 @@ export const toSeatEvent = (params: unknown): SeatEvent | undefined => {
   }
   const { type, data } = event.value;
   if (type === 'finished') {
-    return Finished.make({});
+    return Finished.make({ exitCode: Option.getOrUndefined(decodeFinishedData(data))?.exit_code ?? null });
   }
   if (type !== 'status') {
     return undefined;
@@ -91,10 +95,6 @@ const withoutRepeats = (events: Stream.Stream<SeatEvent, HostError>): Stream.Str
 
 export interface HcOptions {
   readonly socketPath: string;
-  /** The rigs hook settings file, passed to claude as `--settings`. */
-  readonly settingsFile: string;
-  /** The environment the seat would inherit; its CLAUDE* variables are removed. */
-  readonly env: Readonly<Record<string, string | undefined>>;
 }
 
 const hello = (connection: HcConnection) => connection.call('hello', { generation: 1 });
@@ -102,6 +102,12 @@ const hello = (connection: HcConnection) => connection.call('hello', { generatio
 const decodeFacts = (value: unknown) =>
   Schema.decodeUnknownEffect(TerminalFacts)(value).pipe(
     Effect.mapError((error) => new HostError({ message: `unexpected terminal.get reply: ${error.message}` })),
+  );
+
+const decodeRunReply = (value: unknown) =>
+  Schema.decodeUnknownEffect(RunReply)(value).pipe(
+    Effect.map((reply) => ({ terminal: reply.address })),
+    Effect.mapError((error) => new HostError({ message: `unexpected terminal.run reply: ${error.message}` })),
   );
 
 export const makeHcHost = (options: HcOptions) =>
@@ -112,14 +118,14 @@ export const makeHcHost = (options: HcOptions) =>
     const launch: TerminalHost['Service']['launch'] = (launchOptions) =>
       main
         .call('terminal.run', {
-          argv: buildLaunchArgv({ seat: launchOptions.seat, settingsFile: options.settingsFile, env: options.env }),
+          argv: launchOptions.argv,
           cwd: launchOptions.cwd,
           name: launchOptions.seat,
           labels: { [SEAT_LABEL]: launchOptions.seat },
           no_parent: true,
           no_notify: true,
         })
-        .pipe(Effect.asVoid);
+        .pipe(Effect.flatMap(decodeRunReply));
 
     const send: TerminalHost['Service']['send'] = (seat, text) =>
       main.call('terminal.send', { terminal: seat, text }).pipe(Effect.asVoid);
@@ -132,6 +138,7 @@ export const makeHcHost = (options: HcOptions) =>
           turn: facts.turn ?? 0,
           status: facts.status?.state ?? null,
           pid: facts.pid ?? null,
+          exitCode: facts.exit_code ?? null,
         })),
       );
 

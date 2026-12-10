@@ -87,7 +87,31 @@ const makeFollower = (wakingTimeout: Duration.Input) =>
         yield* Deferred.await(done);
       });
 
-    return { follow, apply, ring };
+    /**
+     * Checks every seat that is not dead against the host. A seat whose terminal is gone or no longer live is
+     * finished, with the host's exit code if it gave one. A live seat keeps its state and is followed again. Any
+     * other host error is logged and the seat is left as it is.
+     */
+    const reconcile = Effect.gen(function* () {
+      const seats = yield* inbox.seats();
+      yield* Effect.forEach(
+        seats.filter((row) => row.state !== 'dead'),
+        (row) =>
+          host.status(row.name).pipe(
+            Effect.flatMap((status) =>
+              status.live ? follow(row.name) : apply(row.name, { _tag: 'Finished', exitCode: status.exitCode }),
+            ),
+            Effect.catchTag('HostError', (error) =>
+              error.kind === 'not_found'
+                ? apply(row.name, { _tag: 'Finished', exitCode: null })
+                : Effect.logWarning(`could not reconcile ${row.name}: ${error.message}`),
+            ),
+          ),
+        { discard: true },
+      );
+    });
+
+    return { follow, apply, ring, reconcile };
   });
 
 /**

@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { SqlClient } from 'effect/sql';
 import { SqliteMigrator } from '@effect/sql-sqlite-bun';
 
-import { MessageState, SeatState } from '../seat.ts';
+import { MessageState, SeatRuntime, SeatState } from '../seat.ts';
 import { Schema } from 'effect';
 
 /** A row of the `seats` table. `updated_at` is epoch milliseconds. */
@@ -10,6 +10,8 @@ export const SeatRow = Schema.Struct({
   name: Schema.String,
   state: SeatState,
   updated_at: Schema.Number,
+  cwd: Schema.NullOr(Schema.String),
+  runtime: Schema.NullOr(SeatRuntime),
 });
 export type SeatRow = typeof SeatRow.Type;
 
@@ -24,6 +26,18 @@ export const MessageRow = Schema.Struct({
   delivered_at: Schema.NullOr(Schema.Number),
 });
 export type MessageRow = typeof MessageRow.Type;
+
+/** A row of the `sessions` table: one per Claude process. Times are epoch milliseconds. */
+export const SessionRow = Schema.Struct({
+  id: Schema.Number,
+  seat: Schema.String,
+  claude_session_id: Schema.NullOr(Schema.String),
+  terminal: Schema.String,
+  started_at: Schema.Number,
+  ended_at: Schema.NullOr(Schema.Number),
+  exit_code: Schema.NullOr(Schema.Number),
+});
+export type SessionRow = typeof SessionRow.Type;
 
 const createInbox = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -60,7 +74,34 @@ const createStopBlocks = Effect.gen(function* () {
   `;
 });
 
-/** Runs the inbox migrations; provide it above `Inbox.layer` so startup leaves a migrated database. */
-export const InboxMigrations = SqliteMigrator.layer({
-  loader: SqliteMigrator.fromRecord({ '0001_create_inbox': createInbox, '0002_create_stop_blocks': createStopBlocks }),
+const addSeatRecord = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE seats ADD COLUMN cwd TEXT`;
+  yield* sql`ALTER TABLE seats ADD COLUMN runtime TEXT`;
 });
+
+const createSessions = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TABLE sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      seat TEXT NOT NULL REFERENCES seats (name),
+      claude_session_id TEXT,
+      terminal TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      exit_code INTEGER
+    )
+  `;
+});
+
+/** The inbox migrations by id; exported so a test can stop at an earlier version. */
+export const inboxMigrationRecord = {
+  '0001_create_inbox': createInbox,
+  '0002_create_stop_blocks': createStopBlocks,
+  '0003_seat_record': addSeatRecord,
+  '0004_create_sessions': createSessions,
+};
+
+/** Runs the inbox migrations; provide it above `Inbox.layer` so startup leaves a migrated database. */
+export const InboxMigrations = SqliteMigrator.layer({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });

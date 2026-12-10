@@ -3,6 +3,7 @@ import { describe, expect, it } from '@effect/vitest';
 import { Context, Effect, Layer, Stream } from 'effect';
 import { TestClock } from 'effect/testing';
 import { BunHttpServer } from '@effect/platform-bun';
+import { SqlClient } from 'effect/sql';
 import { HttpRouter } from 'effect/http';
 import { HttpApiBuilder } from 'effect/http-api';
 import { RigsApi } from '@rigs/api/http';
@@ -10,10 +11,22 @@ import { Inbox, InboxMigrations } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
 import { SeatFollower } from './events.ts';
-import { DOORBELL_LINE, HandlersLive, postToolUse, promptSubmit, sendMessage, startSeat, stop } from './handlers.ts';
+import {
+  DOORBELL_LINE,
+  HandlersLive,
+  postToolUse,
+  promptSubmit,
+  sendMessage,
+  sessionStart,
+  startSeat,
+  stop,
+} from './handlers.ts';
 import { TerminalHost } from './host/index.ts';
 import type { HostError, SeatStatus } from './host/index.ts';
+import { LaunchConfig } from './runtime/claude-code.ts';
 import { hookSettings } from './settings.ts';
+
+const seatRecord = { cwd: '/w', runtime: 'claude-code' } as const;
 
 const toolInput = {
   session_id: 's',
@@ -30,20 +43,28 @@ const stopInput = { ...toolInput, hook_event_name: 'Stop' as const, stop_hook_ac
 const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], stream?: Stream.Stream<SeatEvent>) => {
   const sent: Array<string> = [];
   const launched: Array<string> = [];
+  const argvs: Array<ReadonlyArray<string>> = [];
   const host = TerminalHost.of({
-    launch: (options) => Effect.sync(() => void launched.push(options.seat)),
+    launch: (options) =>
+      Effect.sync(() => {
+        launched.push(options.seat);
+        argvs.push(options.argv);
+        return { terminal: 't7' };
+      }),
     send: (_seat, text) => Effect.sync(() => void sent.push(text)),
-    status: (): Effect.Effect<SeatStatus, HostError> => Effect.succeed({ live: true, turn: 1, status, pid: 1 }),
+    status: (): Effect.Effect<SeatStatus, HostError> =>
+      Effect.succeed({ live: true, turn: 1, status, pid: 1, exitCode: null }),
     events: () => stream ?? Stream.fromIterable(events),
     kill: () => Effect.void,
   });
   const layer = SeatFollower.layer.pipe(
     Layer.provideMerge(Layer.succeed(TerminalHost, host)),
+    Layer.provideMerge(Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: { RIGS_CLAUDE: '/bin/router' } })),
     Layer.provideMerge(Inbox.layer),
     Layer.provideMerge(InboxMigrations),
     Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' })),
   );
-  return { sent, launched, layer };
+  return { sent, launched, argvs, layer };
 };
 
 describe('handlers', () => {
@@ -51,7 +72,7 @@ describe('handlers', () => {
     const fake = makeFake('idle');
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       const sent = yield* sendMessage({ from: 'b', to: 'a', body: 'secret body' });
       expect(sent.state).toBe('queued');
       yield* sendMessage({ from: 'b', to: 'a', body: 'second' });
@@ -63,7 +84,7 @@ describe('handlers', () => {
     const fake = makeFake('working');
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
       expect(fake.sent).toEqual([]);
     }).pipe(Effect.provide(fake.layer));
@@ -73,7 +94,7 @@ describe('handlers', () => {
     const fake = makeFake('idle');
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       yield* inbox.seatEvent('a', state === 'busy' ? { _tag: 'TurnStarted' } : { _tag: 'Blocked' });
       yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
       expect(fake.sent).toEqual([]);
@@ -84,7 +105,7 @@ describe('handlers', () => {
     const fake = makeFake('working');
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
       yield* sendMessage({ from: 'b', to: 'a', body: 'hello there' });
       const reply = yield* promptSubmit('a');
@@ -99,6 +120,29 @@ describe('handlers', () => {
       const result = yield* startSeat({ seat: 'a', cwd: '/tmp' });
       expect(result).toEqual({ seat: 'a', state: 'blocked' });
       expect(fake.launched).toEqual(['a']);
+      expect(fake.argvs).toEqual([['env', 'RIGS_SEAT=a', '/bin/router', '--settings', '/s.json']]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('records the seat cwd and runtime', () => {
+    const fake = makeFake(null);
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      expect(yield* sql`SELECT cwd, runtime FROM seats WHERE name = 'a'`).toEqual([
+        { cwd: '/tmp', runtime: 'claude-code' },
+      ]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('opens a session row per launch', () => {
+    const fake = makeFake(null);
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      expect(yield* sql`SELECT seat, terminal, ended_at FROM sessions`).toEqual([
+        { seat: 'a', terminal: 't7', ended_at: null },
+      ]);
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -128,6 +172,7 @@ describe('handlers', () => {
       const services = Context.make(Inbox, inbox).pipe(
         Context.add(TerminalHost, host),
         Context.add(SeatFollower, follower),
+        Context.add(LaunchConfig, { settingsFile: '/s.json', env: {} }),
       );
       const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
       const response = yield* Effect.promise(() =>
@@ -153,7 +198,7 @@ describe('turn-end delivery', () => {
     const fake = makeFake('working');
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
       yield* sendMessage({ from: 'b', to: 'a', body: 'one' });
       expect(JSON.stringify(yield* postToolUse('a', toolInput))).toContain('one');
@@ -170,7 +215,7 @@ describe('turn-end delivery', () => {
     const fake = makeFake('working');
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
       let blocks = 0;
       for (let i = 0; i < 6; i += 1) {
@@ -188,7 +233,7 @@ describe('turn-end delivery', () => {
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
       const follower = yield* SeatFollower;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
       yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
       yield* follower.apply('a', { _tag: 'TurnEnded' });
@@ -203,7 +248,7 @@ describe('turn-end delivery', () => {
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
       const follower = yield* SeatFollower;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       yield* follower.apply('a', { _tag: 'Blocked' });
       yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
       yield* follower.apply('a', { _tag: 'TurnEnded' });
@@ -215,13 +260,46 @@ describe('turn-end delivery', () => {
     const fake = makeFake('working');
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* inbox.registerSeat('a');
+      yield* inbox.registerSeat('a', seatRecord);
       yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
       expect(yield* inbox.seatState('a')).toBe('waking');
       yield* TestClock.adjust('29 seconds');
       expect(yield* inbox.seatState('a')).toBe('waking');
       yield* TestClock.adjust('2 seconds');
       expect(yield* inbox.seatState('a')).toBe('idle');
+    }).pipe(Effect.provide(fake.layer));
+  });
+});
+
+const startInput = (id: string, source: string) => ({
+  session_id: id,
+  transcript_path: '/t',
+  cwd: '/w',
+  hook_event_name: 'SessionStart' as const,
+  source,
+});
+
+describe('sessionStart', () => {
+  it.effect('sets the session id on the open session and replaces it on a later start', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* inbox.registerSeat('a', seatRecord);
+      yield* inbox.openSession('a', 't7');
+      expect(yield* sessionStart('a', startInput('c1', 'startup'))).toEqual({});
+      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c1' }]);
+      yield* sessionStart('a', startInput('c2', 'clear'));
+      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c2' }]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('ignores a seat with no open session', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a', seatRecord);
+      expect(yield* sessionStart('a', startInput('c1', 'startup'))).toEqual({});
     }).pipe(Effect.provide(fake.layer));
   });
 });
@@ -233,6 +311,7 @@ describe('hookSettings', () => {
       "RIGS_SOCKET='/run/rigs.sock' 'rig-hook' prompt-submit",
     );
     expect(settings.hooks.PostToolUse[0]?.hooks[0]?.command).toMatch(/ post-tool-use$/);
+    expect(settings.hooks.SessionStart[0]?.hooks[0]?.command).toMatch(/ session-start$/);
     expect(settings.hooks.Stop[0]?.hooks[0]?.command).toMatch(/ stop$/);
   });
 });
