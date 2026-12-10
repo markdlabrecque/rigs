@@ -424,7 +424,7 @@ describe('rig up, down, ps', () => {
     const server = serve(
       socket,
       seen,
-      new Map([['GET /seats/a%40t', { body: { seat: 'a@t', guidance: 'be kind\nand brief' } }]]),
+      new Map([['GET /seats/a%40t', { body: { seat: 'a@t', guidance: 'be kind\nand brief', transcript_path: null } }]]),
     );
     try {
       const result = await runRig(['ps', '--seat', 'a@t'], { RIGS_SOCKET: socket });
