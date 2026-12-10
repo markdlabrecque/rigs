@@ -21,8 +21,9 @@ export const buildGuidance = (options: {
     'Messaging uses the rig command:',
     `- Send a message: ${options.rigPath} send <address> <message>`,
     `- List your inbox: ${options.rigPath} inbox`,
-    `- Claim a message you will act on: ${options.rigPath} inbox claim <id>`,
+    `- Claim every message you receive: ${options.rigPath} inbox claim <id>`,
     `- Mark a claimed message finished: ${options.rigPath} inbox done <id>`,
+    '- A message can arrive more than once; ignore an id you have already handled.',
     '',
     options.roleText,
   ].join('\n');
