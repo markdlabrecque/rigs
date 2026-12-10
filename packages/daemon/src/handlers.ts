@@ -1,7 +1,15 @@
 import { HttpApiBuilder } from 'effect/http-api';
 import { Effect, Layer } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import type { PostToolUseInput, SendRequest, SessionStartInput, StartSeatRequest, StopInput } from '@rigs/api/schemas';
+import { AccountNeedsLauncher, TeamRunning } from '@rigs/api/schemas';
+import type {
+  PostToolUseInput,
+  SendRequest,
+  SessionStartInput,
+  StartSeatRequest,
+  StopInput,
+  UpRequest,
+} from '@rigs/api/schemas';
 import { Inbox } from '@rigs/core';
 import type { MessageRow } from '@rigs/core';
 
@@ -76,11 +84,21 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   const host = yield* TerminalHost;
   const follower = yield* SeatFollower;
   const config = yield* LaunchConfig;
-  yield* inbox.registerSeat(request.seat, { cwd: request.cwd, runtime: 'claude-code' });
+  yield* inbox.registerSeat(request.seat, {
+    cwd: request.cwd,
+    runtime: 'claude-code',
+    team: request.team,
+    account: request.account,
+  });
   const launched = yield* host.launch({
     seat: request.seat,
     cwd: request.cwd,
-    argv: claudeCodeArgv({ seat: request.seat, settingsFile: config.settingsFile, env: config.env }),
+    argv: claudeCodeArgv({
+      seat: request.seat,
+      settingsFile: config.settingsFile,
+      env: config.env,
+      account: request.account,
+    }),
   });
   yield* inbox.openSession(request.seat, launched.terminal);
   yield* follower.follow(request.seat);
@@ -90,6 +108,43 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   }
   const state = yield* inbox.seatState(request.seat);
   return { seat: request.seat, state: state ?? ('idle' as const) };
+});
+
+/**
+ * Starts every seat of a decoded team spec, in order, as `name@team`. Refuses, starting nothing, when a seat needs an
+ * account pin but there is no launcher, or when any seat of the team is registered and not dead.
+ */
+export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
+  const inbox = yield* Inbox;
+  const config = yield* LaunchConfig;
+  const planned = spec.seats.map((seat) => ({
+    address: `${seat.name}@${spec.team}`,
+    cwd: seat.cwd,
+    account: seat.account ?? spec.account,
+  }));
+  const pinned = planned.filter((seat) => seat.account !== undefined);
+  if (pinned.length > 0 && config.env['RIGS_CLAUDE'] === undefined) {
+    return yield* new AccountNeedsLauncher({
+      seats: pinned.map((seat) => seat.address),
+      message:
+        'an account pin needs RIGS_CLAUDE (the launcher) to be set for the daemon: plain claude does not accept --work or --personal',
+    });
+  }
+  const running = (yield* inbox.seatsOfTeam(spec.team)).filter((row) => row.state !== 'dead');
+  if (running.length > 0) {
+    return yield* new TeamRunning({ team: spec.team, seats: running.map((row) => row.name) });
+  }
+  const seats = [];
+  for (const seat of planned) {
+    const started = yield* startSeat({
+      seat: seat.address,
+      cwd: seat.cwd,
+      team: spec.team,
+      account: seat.account,
+    });
+    seats.push({ seat: started.seat, state: started.state, cwd: seat.cwd });
+  }
+  return { team: spec.team, seats };
 });
 
 // Errors the API does not declare (unknown seat, host or database failures) become 500s.
@@ -107,5 +162,15 @@ const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
   handlers.handle('start', ({ payload }) => startSeat(payload).pipe(Effect.orDie)),
 );
 
+const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
+  handlers.handle('up', ({ payload }) =>
+    up(payload).pipe(
+      Effect.catch((error) =>
+        error._tag === 'TeamRunning' || error._tag === 'AccountNeedsLauncher' ? Effect.fail(error) : Effect.die(error),
+      ),
+    ),
+  ),
+);
+
 /** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */
-export const HandlersLive = Layer.mergeAll(MessagesLive, HooksLive, SeatsLive);
+export const HandlersLive = Layer.mergeAll(MessagesLive, HooksLive, SeatsLive, TeamsLive);

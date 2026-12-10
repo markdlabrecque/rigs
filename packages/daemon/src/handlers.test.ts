@@ -20,6 +20,7 @@ import {
   sessionStart,
   startSeat,
   stop,
+  up,
 } from './handlers.ts';
 import { TerminalHost } from './host/index.ts';
 import type { HostError, SeatStatus } from './host/index.ts';
@@ -40,7 +41,12 @@ const toolInput = {
 };
 const stopInput = { ...toolInput, hook_event_name: 'Stop' as const, stop_hook_active: false };
 
-const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], stream?: Stream.Stream<SeatEvent>) => {
+const makeFake = (
+  status: string | null,
+  events: ReadonlyArray<SeatEvent> = [],
+  stream?: Stream.Stream<SeatEvent>,
+  launchEnv: Readonly<Record<string, string | undefined>> = { RIGS_CLAUDE: '/bin/router' },
+) => {
   const sent: Array<string> = [];
   const launched: Array<string> = [];
   const argvs: Array<ReadonlyArray<string>> = [];
@@ -59,7 +65,7 @@ const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], 
   });
   const layer = SeatFollower.layer.pipe(
     Layer.provideMerge(Layer.succeed(TerminalHost, host)),
-    Layer.provideMerge(Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: { RIGS_CLAUDE: '/bin/router' } })),
+    Layer.provideMerge(Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: launchEnv })),
     Layer.provideMerge(Inbox.layer),
     Layer.provideMerge(InboxMigrations),
     Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' })),
@@ -313,5 +319,70 @@ describe('hookSettings', () => {
     expect(settings.hooks.PostToolUse[0]?.hooks[0]?.command).toMatch(/ post-tool-use$/);
     expect(settings.hooks.SessionStart[0]?.hooks[0]?.command).toMatch(/ session-start$/);
     expect(settings.hooks.Stop[0]?.hooks[0]?.command).toMatch(/ stop$/);
+  });
+});
+
+describe('up', () => {
+  const spec = {
+    team: 't',
+    account: 'work' as const,
+    seats: [
+      { name: 'a', cwd: '/wa', guidance: '/ga' },
+      { name: 'b', cwd: '/wb', guidance: '/gb', account: 'personal' as const },
+    ],
+  };
+
+  it.effect('refuses a pinned account when RIGS_CLAUDE is unset, before any launch', () => {
+    const fake = makeFake('idle', [], undefined, {});
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(up(spec));
+      expect(error._tag).toBe('AccountNeedsLauncher');
+      expect(error.message).toContain('RIGS_CLAUDE');
+      expect(fake.launched).toEqual([]);
+      expect(yield* (yield* Inbox).seats()).toEqual([]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('starts every seat as name@team with the account override winning', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const result = yield* up(spec);
+      expect(result).toEqual({
+        team: 't',
+        seats: [
+          { seat: 'a@t', state: 'idle', cwd: '/wa' },
+          { seat: 'b@t', state: 'idle', cwd: '/wb' },
+        ],
+      });
+      expect(fake.launched).toEqual(['a@t', 'b@t']);
+      expect(fake.argvs).toEqual([
+        ['env', 'RIGS_SEAT=a@t', '/bin/router', '--work', '--settings', '/s.json'],
+        ['env', 'RIGS_SEAT=b@t', '/bin/router', '--personal', '--settings', '/s.json'],
+      ]);
+      const rows = yield* (yield* Inbox).seatsOfTeam('t');
+      expect(rows.map((row) => [row.name, row.account])).toEqual([
+        ['a@t', 'work'],
+        ['b@t', 'personal'],
+      ]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('reports a seat on the trust dialog as blocked', () => {
+    const fake = makeFake('blocked');
+    return Effect.gen(function* () {
+      const result = yield* up(spec);
+      expect(result.seats.map((seat) => seat.state)).toEqual(['blocked', 'blocked']);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('refuses a team with seats that are not dead, starting nothing', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      yield* up(spec);
+      const error = yield* Effect.flip(up(spec));
+      expect(error._tag).toBe('TeamRunning');
+      expect(error._tag === 'TeamRunning' ? error.seats : []).toEqual(['a@t', 'b@t']);
+      expect(fake.launched).toEqual(['a@t', 'b@t']);
+    }).pipe(Effect.provide(fake.layer));
   });
 });

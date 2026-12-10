@@ -18,6 +18,7 @@
     "packages/api": {
       "name": "@rigs/api",
       "dependencies": {
+        "@rigs/core": "workspace:*",
         "effect": "4.2.1",
       },
     },
