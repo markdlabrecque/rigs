@@ -11,7 +11,8 @@
  *
  * `rig daemon start` and a one-seat `rig up`; the seat is told a random codeword. Then:
  *   1. the seat's claude process is killed, the daemon is stopped and started, `rig up` says `resumed`, and the
- *      seat still knows the codeword,
+ *      seat still knows the codeword. A message sent with `rig send` while the seat is dead is held, and the
+ *      resumed seat replies to it,
  *   2. the daemon is stopped, `hc server stop` ends the core, `rig daemon start` brings the core back, `rig up`
  *      says `resumed`, and the seat still knows the codeword.
  * After each `rig up`, `rig ps --seat` shows the same folder and guidance as before.
@@ -141,7 +142,18 @@ await h.main(async () => {
   );
   log(`rig daemon stop: ${await rig('daemon', 'stop')}`);
   log(`rig daemon start: ${await rig('daemon', 'start')}`);
+  // Mail sent while the seat is dead is accepted and held, then arrives once `rig up` resumes the seat.
+  const dead = rand();
+  const held = await rig('send', seat, `Reply with one line only: the word DEAD, a dash, then ${dead}.`);
+  log(`rig send to the dead seat: ${held}`);
+  h.check(/\bqueued\b/.test(held), 'a message to the dead seat is accepted and held (queued)');
   await restoreUp('after a crash and daemon restart');
+  let arrived = true;
+  await waitPane(`DEAD-${dead}`, 240_000).catch(() => {
+    arrived = false;
+  });
+  h.check(arrived, 'the message sent to the dead seat arrives after rig up resumes it');
+  await h.waitReady(seat);
   await recall(word, 'after a crash and daemon restart');
 
   // Case 2: the daemon and hc's core both go away, as in a reboot.

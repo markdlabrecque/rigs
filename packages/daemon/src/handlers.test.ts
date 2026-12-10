@@ -406,6 +406,42 @@ describe('turn-end delivery', () => {
       expect(yield* inbox.seatState('a')).toBe('idle');
     }).pipe(Effect.provide(fake.layer));
   });
+
+  it.effect('requeues delivered, unclaimed mail to an idle seat after the redelivery timeout and rings', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* registerIdle('a');
+      yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      yield* inbox.promptSubmitted('a');
+      yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
+      yield* inbox.seatEvent('a', { _tag: 'TurnEnded' });
+      expect(fake.sent).toEqual([DOORBELL_LINE]);
+      yield* TestClock.adjust('9 minutes');
+      expect(fake.sent).toEqual([DOORBELL_LINE]);
+      yield* TestClock.adjust('1 minute');
+      expect(fake.sent).toEqual([DOORBELL_LINE, DOORBELL_LINE]);
+      expect(yield* inbox.seatState('a')).toBe('waking');
+      const again = yield* inbox.promptSubmitted('a');
+      expect(again.map((m) => m.body)).toEqual(['hi']);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('does not requeue claimed mail', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* registerIdle('a');
+      const sent = yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      yield* inbox.promptSubmitted('a');
+      yield* inbox.claim('a', Number(sent.id));
+      yield* inbox.seatEvent('a', { _tag: 'TurnStarted' });
+      yield* inbox.seatEvent('a', { _tag: 'TurnEnded' });
+      yield* TestClock.adjust('11 minutes');
+      expect(fake.sent).toEqual([DOORBELL_LINE]);
+      expect(yield* inbox.seatState('a')).toBe('idle');
+    }).pipe(Effect.provide(fake.layer));
+  });
 });
 
 const startInput = (id: string, source: string) => ({

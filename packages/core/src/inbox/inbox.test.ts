@@ -1,6 +1,7 @@
 import { SqliteClient, SqliteMigrator } from '@effect/sql-sqlite-bun';
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
+import { TestClock } from 'effect/testing';
 import { SqlClient } from 'effect/sql';
 
 import { Inbox, STOP_BLOCK_CAP } from './inbox.ts';
@@ -35,6 +36,8 @@ const prepare = (inbox: Inbox['Service'], state: 'busy' | 'waking' | 'blocked' |
       return inbox.send('a', 'b', 'first');
   }
 };
+
+const states = (inbox: Inbox['Service'], seat: string) => inbox.messageCounts().pipe(Effect.map((c) => c[seat]));
 
 describe('Inbox', () => {
   it.effect('registers a seat as busy, holds mail, and rings on the first turn end', () =>
@@ -472,4 +475,101 @@ describe('Inbox', () => {
       expect((yield* inbox.claim('a', sent.id)).state).toBe('claimed');
     }).pipe(Effect.provide(TestLayer)),
   );
+
+  describe('requeueStale', () => {
+    it.effect('requeues old delivered mail, rings an idle seat, and hands it over again', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        const sql = yield* SqlClient.SqlClient;
+        yield* registerIdle(inbox, 'a');
+        yield* inbox.send('a', 'b', 'one');
+        yield* inbox.promptSubmitted('a');
+        yield* inbox.seatEvent('a', turnStarted);
+        yield* inbox.seatEvent('a', turnEnded);
+        yield* TestClock.adjust('30 seconds');
+        const result = yield* inbox.requeueStale('a', 30_000);
+        expect(result.requeued).toBe(1);
+        expect(result.action).toEqual({ _tag: 'RingDoorbell', nextSeatState: 'waking' });
+        expect(yield* inbox.seatState('a')).toBe('waking');
+        expect(yield* sql`SELECT state, delivered_at FROM messages`).toEqual([{ state: 'queued', delivered_at: null }]);
+        const again = yield* inbox.promptSubmitted('a');
+        expect(again.map((m) => m.body)).toEqual(['one']);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('leaves younger delivered mail and changes nothing when none is stale', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        yield* registerIdle(inbox, 'a');
+        yield* inbox.send('a', 'b', 'one');
+        yield* inbox.promptSubmitted('a');
+        yield* inbox.seatEvent('a', turnStarted);
+        yield* inbox.seatEvent('a', turnEnded);
+        yield* TestClock.adjust('29 seconds');
+        const result = yield* inbox.requeueStale('a', 30_000);
+        expect(result).toEqual({ requeued: 0, action: undefined });
+        expect(yield* inbox.seatState('a')).toBe('idle');
+        expect(yield* states(inbox, 'a')).toMatchObject({ delivered: 1, queued: 0 });
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('never moves claimed, done or queued mail', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        yield* registerIdle(inbox, 'a');
+        const one = yield* inbox.send('a', 'b', 'one');
+        const two = yield* inbox.send('a', 'b', 'two');
+        yield* inbox.promptSubmitted('a');
+        yield* inbox.claim('a', one.id);
+        yield* inbox.claim('a', two.id);
+        yield* inbox.done('a', two.id);
+        yield* inbox.seatEvent('a', turnEnded);
+        yield* inbox.send('a', 'b', 'three');
+        yield* TestClock.adjust('1 hour');
+        const result = yield* inbox.requeueStale('a', 1000);
+        expect(result).toEqual({ requeued: 0, action: undefined });
+        expect(yield* states(inbox, 'a')).toEqual({ queued: 1, delivered: 0, claimed: 1, done: 1 });
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect.each(['busy', 'blocked', 'dead', 'waking'] as const)('holds a %s seat', (state) =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        yield* registerIdle(inbox, 'a');
+        yield* inbox.send('a', 'b', 'one');
+        yield* inbox.promptSubmitted('a');
+        yield* inbox.seatEvent('a', turnEnded);
+        yield* prepare(inbox, state);
+        yield* TestClock.adjust('1 minute');
+        const before = yield* inbox.seatState('a');
+        const result = yield* inbox.requeueStale('a', 1000);
+        expect(result.requeued).toBe(1);
+        expect(result.action?._tag).toBe('Hold');
+        expect(yield* inbox.seatState('a')).toBe(before);
+        expect(before).toBe(state);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect("leaves another seat's mail alone", () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        yield* registerIdle(inbox, 'a');
+        yield* registerIdle(inbox, 'c');
+        yield* inbox.send('c', 'b', 'one');
+        yield* inbox.promptSubmitted('c');
+        yield* inbox.seatEvent('c', turnEnded);
+        yield* TestClock.adjust('1 minute');
+        expect(yield* inbox.requeueStale('a', 1000)).toEqual({ requeued: 0, action: undefined });
+        expect(yield* states(inbox, 'c')).toMatchObject({ delivered: 1, queued: 0 });
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('fails with SeatNotFound for an unknown seat', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        const error = yield* Effect.flip(inbox.requeueStale('nobody', 1000));
+        expect(error._tag).toBe('SeatNotFound');
+      }).pipe(Effect.provide(TestLayer)),
+    );
+  });
 });
