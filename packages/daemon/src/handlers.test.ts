@@ -40,6 +40,7 @@ const makeFake = (status: string | null, events: ReadonlyArray<SeatEvent> = [], 
       Effect.sync(() => {
         launched.push(options.seat);
         argvs.push(options.argv);
+        return { terminal: 't7' };
       }),
     send: (_seat, text) => Effect.sync(() => void sent.push(text)),
     status: (): Effect.Effect<SeatStatus, HostError> => Effect.succeed({ live: true, turn: 1, status, pid: 1 }),
@@ -120,6 +121,17 @@ describe('handlers', () => {
       yield* startSeat({ seat: 'a', cwd: '/tmp' });
       expect(yield* sql`SELECT cwd, runtime FROM seats WHERE name = 'a'`).toEqual([
         { cwd: '/tmp', runtime: 'claude-code' },
+      ]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('opens a session row per launch', () => {
+    const fake = makeFake(null);
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      expect(yield* sql`SELECT seat, terminal, ended_at FROM sessions`).toEqual([
+        { seat: 'a', terminal: 't7', ended_at: null },
       ]);
     }).pipe(Effect.provide(fake.layer));
   });

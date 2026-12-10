@@ -29,7 +29,7 @@ export interface SeatStatus {
 /** Where seats run. hc is the first implementation; the Herdr fallback must supply the same events. */
 export interface TerminalHostShape {
   /** Runs the given argv in a new terminal in cwd, labelled so `events` can find it. */
-  readonly launch: (options: LaunchOptions) => Effect.Effect<void, HostError>;
+  readonly launch: (options: LaunchOptions) => Effect.Effect<{ readonly terminal: string }, HostError>;
   /** Types one line into the seat. Never conditional: the host refuses a blocked seat itself. */
   readonly send: (seat: string, text: string) => Effect.Effect<void, HostError>;
   readonly status: (seat: string) => Effect.Effect<SeatStatus, HostError>;

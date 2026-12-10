@@ -1,4 +1,4 @@
-import { Effect, Layer, Result, Schema, Stream } from 'effect';
+import { Effect, Layer, Option, Result, Schema, Stream } from 'effect';
 import { Blocked, Finished, TurnEnded, TurnStarted } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
@@ -32,7 +32,11 @@ const TerminalFacts = Schema.Struct({
   status: Schema.optional(Schema.NullOr(Schema.Struct({ state: Schema.String }))),
 });
 
+const RunReply = Schema.Struct({ address: Schema.String });
+const FinishedData = Schema.Struct({ exit_code: Schema.optional(Schema.NullOr(Schema.Number)) });
+
 const decodeEvent = Schema.decodeUnknownOption(HcEvent);
+const decodeFinishedData = Schema.decodeUnknownOption(FinishedData);
 const decodeStatusData = Schema.decodeUnknownOption(StatusData);
 
 /**
@@ -49,7 +53,7 @@ export const toSeatEvent = (params: unknown): SeatEvent | undefined => {
   }
   const { type, data } = event.value;
   if (type === 'finished') {
-    return Finished.make({});
+    return Finished.make({ exitCode: Option.getOrUndefined(decodeFinishedData(data))?.exit_code ?? null });
   }
   if (type !== 'status') {
     return undefined;
@@ -99,6 +103,12 @@ const decodeFacts = (value: unknown) =>
     Effect.mapError((error) => new HostError({ message: `unexpected terminal.get reply: ${error.message}` })),
   );
 
+const decodeRunReply = (value: unknown) =>
+  Schema.decodeUnknownEffect(RunReply)(value).pipe(
+    Effect.map((reply) => ({ terminal: reply.address })),
+    Effect.mapError((error) => new HostError({ message: `unexpected terminal.run reply: ${error.message}` })),
+  );
+
 export const makeHcHost = (options: HcOptions) =>
   Effect.gen(function* () {
     const main = yield* connect(options.socketPath);
@@ -114,7 +124,7 @@ export const makeHcHost = (options: HcOptions) =>
           no_parent: true,
           no_notify: true,
         })
-        .pipe(Effect.asVoid);
+        .pipe(Effect.flatMap(decodeRunReply));
 
     const send: TerminalHost['Service']['send'] = (seat, text) =>
       main.call('terminal.send', { terminal: seat, text }).pipe(Effect.asVoid);
