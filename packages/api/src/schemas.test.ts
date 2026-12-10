@@ -4,6 +4,8 @@ import { Schema } from 'effect';
 import {
   HookInput,
   PostToolUseReply,
+  SessionStartInput,
+  SessionStartReply,
   StopInput,
   StopReply,
   UserPromptSubmitInput,
@@ -21,6 +23,12 @@ describe('hook inputs', () => {
   it('decodes PostToolUse through the union', () => {
     const input = { ...base, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, tool_response: 'ok' };
     expect(Schema.decodeUnknownSync(HookInput)(input).hook_event_name).toBe('PostToolUse');
+  });
+
+  it('decodes SessionStart without prompt_id', () => {
+    const { prompt_id: _omit, ...rest } = base;
+    const input = { ...rest, hook_event_name: 'SessionStart', source: 'clear', model: 'x' };
+    expect(Schema.decodeUnknownSync(SessionStartInput)(input).source).toBe('clear');
   });
 
   it('decodes Stop with stop_hook_active', () => {
@@ -72,6 +80,10 @@ describe('hook replies', () => {
   const toolReply = { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'x' } };
   describeReply('UserPromptSubmitReply', UserPromptSubmitReply, promptReply);
   describeReply('PostToolUseReply', PostToolUseReply, toolReply);
+  it('SessionStartReply accepts {} and rejects unknown keys', () => {
+    expect(Schema.decodeUnknownSync(SessionStartReply)({})).toEqual({});
+    expect(() => Schema.decodeUnknownSync(SessionStartReply)({ surprise: 1 })).toThrow(/surprise/);
+  });
   describeReply('StopReply', StopReply, block);
 
   // Claude Code reads `decision: "block"` on UserPromptSubmit as "erase the prompt", so it must never reach the wire.

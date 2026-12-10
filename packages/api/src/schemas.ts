@@ -34,6 +34,17 @@ export const StopInput = Schema.Struct({
 });
 export type StopInput = typeof StopInput.Type;
 
+/** SessionStart input. Carries no `prompt_id`: it fires before any turn. */
+export const SessionStartInput = Schema.Struct({
+  session_id: Schema.String,
+  transcript_path: Schema.String,
+  cwd: Schema.String,
+  hook_event_name: Schema.Literal('SessionStart'),
+  /** Why the session started: `startup`, `resume`, `clear` or `compact`. */
+  source: Schema.String,
+});
+export type SessionStartInput = typeof SessionStartInput.Type;
+
 export const HookInput = Schema.Union([UserPromptSubmitInput, PostToolUseInput, StopInput]);
 export type HookInput = typeof HookInput.Type;
 
@@ -95,6 +106,10 @@ export const StopReply = strictReply(
   }),
 );
 export type StopReply = typeof StopReply.Type;
+
+/** Reply for `SessionStart`: always `{}`. Unknown keys are rejected. */
+export const SessionStartReply = strictReply(Schema.Record(Schema.String, Schema.Never));
+export type SessionStartReply = typeof SessionStartReply.Type;
 
 export const SendRequest = Schema.Struct({
   from: Schema.String,
