@@ -125,6 +125,7 @@ describe('rig daemon', () => {
 
 interface Reply {
   readonly body: unknown;
+  readonly status?: number;
 }
 
 const serve = (socket: string, seen: Array<string>, routes: ReadonlyMap<string, Reply>) =>
@@ -134,9 +135,107 @@ const serve = (socket: string, seen: Array<string>, routes: ReadonlyMap<string, 
       const route = `${request.method} ${new URL(request.url).pathname}`;
       seen.push(request.method === 'POST' ? `${route} ${await request.text()}` : route);
       const reply = routes.get(route);
-      return Response.json(reply?.body ?? {}, { status: reply === undefined ? 404 : 200 });
+      return Response.json(reply?.body ?? {}, { status: reply === undefined ? 404 : (reply.status ?? 200) });
     },
   });
+
+describe('rig inbox', () => {
+  let dir = '';
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rig-cli-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('lists id, sender, state and body for the seat', async () => {
+    const socket = join(dir, 'fake.sock');
+    const seen: Array<string> = [];
+    const server = serve(
+      socket,
+      seen,
+      new Map([
+        ['GET /inbox', { body: { messages: [{ id: 4, sender: 'b@t', state: 'delivered', body: 'hi\nthere' }] } }],
+      ]),
+    );
+    try {
+      const result = await runRig(['inbox'], { RIGS_SOCKET: socket, RIGS_SEAT: 'a@t' });
+      expect(result.stdout).toBe('4 b@t delivered hi there\n');
+      expect(result.code).toBe(0);
+      expect(seen).toEqual(['GET /inbox']);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('claim and done print the new state', async () => {
+    const socket = join(dir, 'fake.sock');
+    const seen: Array<string> = [];
+    const server = serve(
+      socket,
+      seen,
+      new Map([
+        ['POST /inbox/claim', { body: { id: 4, state: 'claimed' } }],
+        ['POST /inbox/done', { body: { id: 4, state: 'done' } }],
+      ]),
+    );
+    try {
+      const env = { RIGS_SOCKET: socket, RIGS_SEAT: 'a@t' };
+      const claimed = await runRig(['inbox', 'claim', '4'], env);
+      const done = await runRig(['inbox', 'done', '4'], env);
+      expect(claimed.stdout).toBe('4 claimed\n');
+      expect(done.stdout).toBe('4 done\n');
+      expect(seen).toEqual(['POST /inbox/claim {"seat":"a@t","id":4}', 'POST /inbox/done {"seat":"a@t","id":4}']);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('prints API errors on one line and exits 1', async () => {
+    const socket = join(dir, 'fake.sock');
+    const server = serve(
+      socket,
+      [],
+      new Map([
+        ['POST /inbox/claim', { status: 404, body: { _tag: 'InboxMessageNotFound', seat: 'a@t', id: 9 } }],
+        [
+          'POST /inbox/done',
+          { status: 409, body: { _tag: 'InboxWrongState', id: 4, state: 'delivered', expected: 'claimed' } },
+        ],
+      ]),
+    );
+    try {
+      const env = { RIGS_SOCKET: socket, RIGS_SEAT: 'a@t' };
+      const missing = await runRig(['inbox', 'claim', '9'], env);
+      expect(missing.code).toBe(1);
+      expect(missing.stderr).toBe('rig: inbox: no message 9 for a@t\n');
+      const wrong = await runRig(['inbox', 'done', '4'], env);
+      expect(wrong.code).toBe(1);
+      expect(wrong.stderr).toBe('rig: inbox: message 4 is delivered, expected claimed\n');
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('exits 1 when RIGS_SEAT is unset', async () => {
+    const result = await runRig(['inbox'], { RIGS_SOCKET: join(dir, 'none.sock') });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/RIGS_SEAT is not set/);
+  });
+
+  it('exits 2 with the usage line on bad usage', async () => {
+    for (const args of [
+      ['inbox', 'claim'],
+      ['inbox', 'done', 'x'],
+      ['inbox', 'bogus'],
+      ['inbox', 'claim', '1', '2'],
+    ]) {
+      const result = await runRig(args, { RIGS_SEAT: 'a@t' });
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain('usage: rig inbox');
+    }
+  });
+});
 
 describe('rig up, down, ps', () => {
   let dir = '';
@@ -256,7 +355,7 @@ describe('rig up, down, ps', () => {
 
   it('prints every command in usage', async () => {
     const result = await runRig([], {});
-    for (const word of ['send', 'up', 'down', 'ps', 'attach', 'daemon']) {
+    for (const word of ['send', 'inbox', 'up', 'down', 'ps', 'attach', 'daemon']) {
       expect(result.stderr).toContain(`rig ${word}`);
     }
   });
