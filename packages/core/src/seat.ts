@@ -12,6 +12,10 @@ import { Schema } from 'effect';
 export const SeatState = Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']);
 export type SeatState = typeof SeatState.Type;
 
+/** The agent runtime a seat runs. */
+export const SeatRuntime = Schema.Literal('claude-code');
+export type SeatRuntime = typeof SeatRuntime.Type;
+
 /** `delivered` means the text reached the agent; `done` means the agent handled it. */
 export const MessageState = Schema.Literals(['queued', 'delivered', 'claimed', 'done']);
 export type MessageState = typeof MessageState.Type;
