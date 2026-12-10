@@ -4,7 +4,9 @@ import { SqlClient, SqlSchema } from 'effect/sql';
 import { onMessageArrival } from '../arrival.ts';
 import type { ArrivalAction } from '../arrival.ts';
 import { MessageRow, SeatRow } from './schema.ts';
+import { MessageState } from '../seat.ts';
 import type { SeatRuntime, SeatState } from '../seat.ts';
+import type { Account } from '../team-spec.ts';
 
 /** What hc told us about a seat, independent of hc's wire format. */
 export const TurnStarted = Schema.TaggedStruct('TurnStarted', {});
@@ -55,12 +57,24 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     const findSeat = SqlSchema.findOneOption({
       Request: Schema.String,
       Result: SeatRow,
-      execute: (name) => sql`SELECT name, state, updated_at, cwd, runtime FROM seats WHERE name = ${name}`,
+      execute: (name) =>
+        sql`SELECT name, state, updated_at, cwd, runtime, team, account FROM seats WHERE name = ${name}`,
     });
     const listSeats = SqlSchema.findAll({
       Request: Schema.Void,
       Result: SeatRow,
-      execute: () => sql`SELECT name, state, updated_at, cwd, runtime FROM seats ORDER BY name`,
+      execute: () => sql`SELECT name, state, updated_at, cwd, runtime, team, account FROM seats ORDER BY name`,
+    });
+    const listTeamSeats = SqlSchema.findAll({
+      Request: Schema.String,
+      Result: SeatRow,
+      execute: (team) =>
+        sql`SELECT name, state, updated_at, cwd, runtime, team, account FROM seats WHERE team = ${team} ORDER BY name`,
+    });
+    const countRows = SqlSchema.findAll({
+      Request: Schema.Void,
+      Result: Schema.Struct({ seat: Schema.String, state: MessageState, n: Schema.Number }),
+      execute: () => sql`SELECT seat, state, COUNT(*) AS n FROM messages GROUP BY seat, state`,
     });
     const queuedFor = SqlSchema.findAll({
       Request: Schema.String,
@@ -91,14 +105,20 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     /** Adds a seat as idle, or puts an existing one back to idle. */
     const registerSeat = Effect.fn('Inbox.registerSeat')(function* (
       name: string,
-      record: { readonly cwd: string; readonly runtime: SeatRuntime },
+      record: {
+        readonly cwd: string;
+        readonly runtime: SeatRuntime;
+        readonly team?: string | undefined;
+        readonly account?: Account | undefined;
+      },
     ) {
       const now = yield* Clock.currentTimeMillis;
       yield* sql`
-        INSERT INTO seats (name, state, updated_at, cwd, runtime)
-        VALUES (${name}, 'idle', ${now}, ${record.cwd}, ${record.runtime})
+        INSERT INTO seats (name, state, updated_at, cwd, runtime, team, account)
+        VALUES (${name}, 'idle', ${now}, ${record.cwd}, ${record.runtime}, ${record.team ?? null}, ${record.account ?? null})
         ON CONFLICT (name) DO UPDATE SET
-          state = 'idle', updated_at = excluded.updated_at, cwd = excluded.cwd, runtime = excluded.runtime
+          state = 'idle', updated_at = excluded.updated_at, cwd = excluded.cwd, runtime = excluded.runtime,
+          team = COALESCE(excluded.team, team), account = COALESCE(excluded.account, account)
       `.pipe(sql.withTransaction);
     });
 
@@ -255,7 +275,42 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return yield* listSeats();
     });
 
+    /** The seat rows of one team, by name. */
+    const seatsOfTeam = Effect.fn('Inbox.seatsOfTeam')(function* (team: string) {
+      return yield* listTeamSeats(team);
+    });
+
+    /** Per seat, how many messages are in each state; zero when none. Seats without messages are included. */
+    const messageCounts = Effect.fn('Inbox.messageCounts')(function* () {
+      const [seatRows, rows] = yield* Effect.all([listSeats(), countRows()]);
+      const counts: Record<string, Record<MessageState, number>> = {};
+      for (const seat of seatRows) {
+        counts[seat.name] = { queued: 0, delivered: 0, claimed: 0, done: 0 };
+      }
+      for (const row of rows) {
+        const entry = (counts[row.seat] ??= { queued: 0, delivered: 0, claimed: 0, done: 0 });
+        entry[row.state] = row.n;
+      }
+      return counts;
+    });
+
+    /** Closes the seat's open sessions and marks the seat dead, in one transaction. */
+    const endSessions = Effect.fn('Inbox.endSessions')(function* (seat: string) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* Effect.gen(function* () {
+        const row = yield* findSeat(seat);
+        if (row._tag === 'None') {
+          return yield* new SeatNotFound({ seat });
+        }
+        yield* sql`UPDATE sessions SET ended_at = ${now} WHERE seat = ${seat} AND ended_at IS NULL`;
+        yield* setState(seat, 'dead', now);
+      }).pipe(sql.withTransaction);
+    });
+
     return {
+      seatsOfTeam,
+      messageCounts,
+      endSessions,
       seats,
       registerSeat,
       openSession,

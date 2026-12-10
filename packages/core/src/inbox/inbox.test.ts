@@ -226,16 +226,83 @@ describe('Inbox', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('migrates a database at 0004 and keeps its seats', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { '0005_seat_team': _team, ...upTo4 } = inboxMigrationRecord;
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo4) });
+      yield* sql`INSERT INTO seats (name, state, updated_at, cwd, runtime) VALUES ('old', 'idle', 5, '/w', 'claude-code')`;
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
+      const inbox = yield* Inbox;
+      expect(yield* inbox.seats()).toEqual([
+        { name: 'old', state: 'idle', updated_at: 5, cwd: '/w', runtime: 'claude-code', team: null, account: null },
+      ]);
+    }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
+  );
+
+  it.effect('stores team and account and lists a team', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a', { ...seatRecord, team: 't1', account: 'work' });
+      yield* inbox.registerSeat('b', { ...seatRecord, team: 't1' });
+      yield* inbox.registerSeat('c', { ...seatRecord, team: 't2' });
+      yield* inbox.registerSeat('d', seatRecord);
+      yield* inbox.registerSeat('a', { ...seatRecord, team: 't1' });
+      const rows = yield* inbox.seatsOfTeam('t1');
+      expect(rows.map((r) => [r.name, r.team, r.account])).toEqual([
+        ['a', 't1', 'work'],
+        ['b', 't1', null],
+      ]);
+      expect(yield* inbox.seatsOfTeam('none')).toEqual([]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('counts messages per seat and state, zero when none', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* inbox.registerSeat('a', seatRecord);
+      yield* inbox.registerSeat('b', seatRecord);
+      yield* inbox.send('a', 'x', '1');
+      yield* inbox.send('a', 'x', '2');
+      yield* sql`UPDATE messages SET state = 'done' WHERE id = 1`;
+      expect(yield* inbox.messageCounts()).toEqual({
+        a: { queued: 1, delivered: 0, claimed: 0, done: 1 },
+        b: { queued: 0, delivered: 0, claimed: 0, done: 0 },
+      });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('ends sessions: closes open rows and marks the seat dead', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* inbox.registerSeat('a', seatRecord);
+      yield* inbox.openSession('a', 't1');
+      yield* inbox.endSessions('a');
+      const rows = yield* sql<{ ended_at: number | null }>`SELECT ended_at FROM sessions WHERE seat = 'a'`;
+      expect(rows[0]?.ended_at).toBeTypeOf('number');
+      expect(yield* inbox.seatState('a')).toBe('dead');
+      const missing = yield* Effect.flip(inbox.endSessions('zz'));
+      expect(missing._tag).toBe('SeatNotFound');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('migrates a phase 1 database without losing rows', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { '0003_seat_record': _seat, '0004_create_sessions': _sessions, ...phase1 } = inboxMigrationRecord;
+      const {
+        '0003_seat_record': _seat,
+        '0004_create_sessions': _sessions,
+        '0005_seat_team': _team,
+        ...phase1
+      } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(phase1) });
       yield* sql`INSERT INTO seats (name, state, updated_at) VALUES ('old', 'busy', 5)`;
       yield* sql`INSERT INTO messages (seat, sender, body, state, created_at) VALUES ('old', 'x', 'hi', 'queued', 6)`;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
-      expect(yield* sql`SELECT name, state, cwd, runtime FROM seats`).toEqual([
-        { name: 'old', state: 'busy', cwd: null, runtime: null },
+      expect(yield* sql`SELECT name, state, cwd, runtime, team, account FROM seats`).toEqual([
+        { name: 'old', state: 'busy', cwd: null, runtime: null, team: null, account: null },
       ]);
       expect(yield* sql`SELECT body FROM messages`).toEqual([{ body: 'hi' }]);
       const inbox = yield* Inbox;
