@@ -2,6 +2,10 @@
   "name": "@rigs/ui",
   "private": true,
   "type": "module",
+  "exports": {
+    "./server": "./src/server.ts",
+    "./api": "./src/api.ts"
+  },
   "scripts": {
     "typecheck": "tsrs --noEmit -p tsconfig.json",
     "test": "bun --bun vitest run"
