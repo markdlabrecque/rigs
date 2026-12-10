@@ -405,18 +405,19 @@ Phase 3 left seats that are marked `dead` when they exit or when the daemon star
 depends on slice A. Restore happens only on request: `rig up` brings dead seats back, the daemon never relaunches
 a seat on its own.
 
-1. **Bring seats back.** `rig up` on a team with dead seats resumes each with `claude --resume <id>`, using the
-   seat's last Claude session id, its folder, account and stored guidance, so the agent keeps its conversation. If
-   the resume fails, the seat starts fresh and `rig up` says so. This covers a seat crash, a daemon restart and a
-   reboot. `rig daemon start` makes sure hc's core is running, since nothing starts it after a reboot. On daemon
-   start, a seat still busy from its launch is re-synced with hc: if hc says idle or done, it becomes idle and
-   waiting mail rings.
+1. **Bring seats back.** `rig up` on a team resumes each seat that died unexpectedly with `claude --resume <id>`,
+   using the seat's last Claude session id, its folder, account and the guidance it was started with, so the agent
+   keeps its conversation. Live seats are left alone. A seat stopped with `rig down` starts fresh from the spec. If
+   the resume fails (the process ends before hc reports idle or blocked), the seat starts fresh and `rig up` says
+   so. This covers a seat crash, a daemon restart and a reboot. `rig daemon start` makes sure hc's core is
+   running, since nothing starts it after a reboot. On daemon start, a seat still busy from its launch is re-synced
+   with hc: if hc says idle or done, it becomes idle and waiting mail rings.
    Exit: kill a seat and restart the daemon; `rig up` resumes it and it remembers something from before. A
    reboot-like case (hc's core stopped) is covered by `rig daemon start` and `rig up`. Checked end to end with a
    real seat, not only the fake-host restart test.
 2. **Don't lose mail.** At-least-once delivery (see "Message delivery"): mail `delivered` but not `claimed` after
-   a timeout goes back to `queued` and is delivered again. The timeout has a default and one environment variable,
-   like `RIGS_WAKING_TIMEOUT_MS`. Mail queued for a dead seat is delivered once the seat is resumed.
+   a timeout goes back to `queued` and is delivered again. The timeout defaults to 10 minutes and is changed with
+   `RIGS_REDELIVERY_TIMEOUT_MS`. Mail queued for a dead seat is delivered once the seat is resumed.
    Exit: a message delivered and never claimed is delivered again after the timeout; a message sent to a dead seat
    arrives after `rig up` resumes it.
 
