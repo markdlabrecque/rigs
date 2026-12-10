@@ -452,6 +452,13 @@ plan; slice B depends on slice A.
    Exit: with a running two-seat team, `rig ui` shows both seats' states updating, a seat's conversation including
    a reply it just made, and mail between the seats. Reachable from another device through `tailscale serve`
    (a manual check, documented).
+
+**End-to-end check for slice A:** `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-ui.ts` (shared setup in
+`scripts/e2e-lib.ts`; not run by `bun run check` or CI). It starts a two-seat team and `rig ui` on a free port, and
+checks that `/` returns HTML, `/api/seats` shows both seats with states that change as they work, one seat's mail
+to the other is listed by `/api/teams/<team>/messages`, and the receiver's `/api/seats/<seat>/conversation`
+includes its reply (a marker only the message can produce). The tailscale check stays manual
+(see `docs/ui.md`).
 2. **Talk to a seat.** What a person types in the page reaches the seat as mail from them, through the inbox, with
    the same delivery guarantees as `rig send`. The seat's reply shows up in the conversation view.
    Exit: a message typed in the page to an idle seat wakes it, and its reply appears in the page.
