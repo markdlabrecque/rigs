@@ -26,6 +26,7 @@
       "name": "@rigs/cli",
       "dependencies": {
         "@rigs/api": "workspace:*",
+        "@rigs/core": "workspace:*",
         "effect": "4.2.1",
       },
     },

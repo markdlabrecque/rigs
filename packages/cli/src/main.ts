@@ -1,5 +1,7 @@
+import { attach, attachUsage } from './attach.ts';
 import { daemon, daemonUsage } from './daemon.ts';
 import { send, sendUsage } from './send.ts';
+import { downUsage, psUsage, runDown, runPs, runUp, upUsage } from './team.ts';
 
 const main = async (argv: ReadonlyArray<string>, env: Readonly<Record<string, string | undefined>>) => {
   const [command, ...rest] = argv;
@@ -9,7 +11,21 @@ const main = async (argv: ReadonlyArray<string>, env: Readonly<Record<string, st
   if (command === 'daemon') {
     return daemon(rest, env);
   }
-  process.stderr.write(`${sendUsage}\n${daemonUsage}\n`);
+  if (command === 'up') {
+    return runUp(rest, env);
+  }
+  if (command === 'down') {
+    return runDown(rest, env);
+  }
+  if (command === 'ps') {
+    return runPs(rest, env);
+  }
+  if (command === 'attach') {
+    return attach(rest, env);
+  }
+  process.stderr.write(
+    [sendUsage, upUsage, downUsage, psUsage, attachUsage, daemonUsage].map((line) => `${line}\n`).join(''),
+  );
   return 2;
 };
 
