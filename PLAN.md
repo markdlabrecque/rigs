@@ -24,7 +24,8 @@ OpenRig stays useful as a reference: its design ideas, and its record of failure
 
 - Claude Code agents only, run **interactively** (a real TUI session a person can watch and type into).
 - **herdr-core** (`hc`, viewed with `hc attach`) as the terminal host instead of tmux.
-- A runtime adapter architecture with two implementations: `claude-code` and `terminal`.
+- A runtime adapter architecture with two implementations: `claude-code` and `terminal`. Only `claude-code` is
+  built for now; `terminal` waits until a non-Claude seat is needed (2026-12-09).
 - Durable messaging between agents using the hybrid delivery design below.
 
 **Out, for now:**
@@ -46,8 +47,8 @@ OpenRig stays useful as a reference: its design ideas, and its record of failure
 | **Seat** | A stable address, such as `builder@myteam`. The Claude session behind it can be replaced (after a crash or a full context window) and the address stays the same. |
 | **Session** | One Claude Code process in one Herdr pane, with its Claude session id, so it can be restored with `claude --resume <id>`. |
 | **Message** | A durable row in the inbox. States: `queued` → `delivered` → `claimed` → `done`. "Delivered" means the text reached the agent; "done" means the agent handled it. |
-| **Terminal host** | The interface for the terminal layer: create pane, run command, send text, read pane, is the process alive. Herdr-core is the first implementation. |
-| **Runtime adapter** | How to launch, check readiness of, and install files into one kind of seat: `claude-code` or `terminal`. Sits on top of the terminal host. |
+| **Terminal host** | The interface for the terminal layer: create pane, run command, send text, read pane, is the process alive. Herdr-core is the first implementation; the Herdr fallback is deferred until hc fails us. |
+| **Runtime adapter** | How to launch, check readiness of, and install files into one kind of seat: `claude-code` or `terminal` (deferred). Sits on top of the terminal host. |
 
 ## Message delivery: the hybrid design
 
@@ -350,15 +351,32 @@ Message claiming, closing and redelivery stay out of phase 1; they come with `ri
 - **Launch.** A seat's folder must already be trusted in its account. An untrusted folder opens on the trust
   dialog, which hc reports as `blocked` ("trust this folder"); `rig up` should report that instead of waiting.
 
-### Phase 2: daemon and data model
+### Phase 2: seats and sessions
 
-The daemon proper: SQLite schema for seats, sessions and messages; the terminal host interface with a Herdr
-implementation; the two runtime adapters; the hook endpoint. Port the spike's delivery logic into it.
+Phase 1 built most of the old phase 2: on-disk SQLite with migrations (`packages/core/src/inbox/schema.ts`), the
+`TerminalHost` interface with hc behind it (`packages/daemon/src/host/`), the hook endpoint and the delivery logic.
+Phase 2 gives seats and sessions a durable record:
+
+1. **Runtime adapter seam.** The Claude-specific launch (argv, `--settings`, `RIGS_SEAT`, removing `CLAUDE*`
+   variables; today in `packages/daemon/src/host/launch.ts`, used by `hc.ts`) moves into a `claude-code` runtime
+   adapter. The terminal host only runs a given argv in a folder.
+2. **Seat record.** The `seats` table gains the seat's working folder and runtime.
+3. **Sessions table.** One row per Claude process: seat, Claude session id, hc terminal, started and ended times,
+   exit code. A `SessionStart` hook records the session id (moved here from phase 3); hc's `finished` event
+   closes the row.
+4. **Daemon restart.** On startup, seats whose terminals are gone are marked `dead`. Restoring them stays in
+   phase 4.
+
+**Exit:** a test starts a seat, kills and restarts the daemon, and the database still has the seat, its session id
+and the right live or dead state. `bun run check` passes; `scripts/e2e-wake.ts` and `scripts/e2e-race.ts` still
+pass.
+
+Deferred: the Herdr fallback terminal host (until hc fails us; the interface already leaves room) and the
+`terminal` runtime adapter (until a non-Claude seat is needed).
 
 ### Phase 3: teams and the CLI
 
-Team spec format, `up`, `down`, `ps`, `send`, `inbox`, `attach`. Managed `CLAUDE.md` blocks. Capture each
-session's Claude session id from the `SessionStart` hook.
+Team spec format, `up`, `down`, `ps`, `send`, `inbox`, `attach`. Managed `CLAUDE.md` blocks.
 
 ### Phase 4: restore and resilience
 
@@ -421,6 +439,9 @@ and failure cases, not code to copy.
   seat with `hc attach`. Herdr 0.9.5 is the fallback (phase 0 passed on both). Seats launch with `no_parent` and
   `no_notify`, and the launch command removes every inherited `CLAUDE*` variable.
 - Runtime adapters: `claude-code` and `terminal`.
+- Phase 2 scope (2026-12-09): seats and sessions. Deferred: the Herdr fallback terminal host, until hc fails us
+  (the interface already leaves room), and the `terminal` runtime adapter, until a non-Claude seat is needed.
+  Capturing the Claude session id from `SessionStart` moves from phase 3 to phase 2.
 - Hybrid delivery: hooks for busy seats, a confirmed-idle doorbell for idle seats.
 - Seat state comes only from hc's turn and status events (2026-12-09). Hooks only carry mail; the `Stop` hook may
   hand over waiting mail early, but never changes state. The race is closed by applying arrivals and turn ends one
