@@ -1,0 +1,148 @@
+import { Schema } from 'effect';
+import { useEffect, useState } from 'react';
+import { ConversationResponse, MessagesResponse, SeatsResponse } from '../api.ts';
+import { runningTeams } from './teams.ts';
+
+const POLL_MS = 1500;
+
+interface Poll<A> {
+  readonly data: A | undefined;
+  readonly error: string | undefined;
+}
+
+/** Polls `url` every 1.5 s . A failed poll sets `error` and keeps the last good `data`. */
+const usePoll = <A, I>(url: string, schema: Schema.Codec<A, I>): Poll<A> => {
+  const [state, setState] = useState<Poll<A>>({ data: undefined, error: undefined });
+  useEffect(() => {
+    let live = true;
+    const poll = async () => {
+      try {
+        const response = await fetch(url);
+        const json: unknown = await response.json();
+        if (!response.ok) {
+          const reason = Schema.decodeUnknownSync(Schema.Struct({ error: Schema.String }))(json);
+          throw new Error(reason.error);
+        }
+        const data = Schema.decodeUnknownSync(schema)(json);
+        if (live) {
+          setState({ data, error: undefined });
+        }
+      } catch (error) {
+        if (live) {
+          const message = error instanceof Error ? error.message : String(error);
+          setState((previous) => ({ data: previous.data, error: `${url}: ${message}` }));
+        }
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [url, schema]);
+  return state;
+};
+
+const time = (epoch: number) => new Date(epoch).toLocaleTimeString();
+
+const Picker = (props: {
+  readonly title: string;
+  readonly items: ReadonlyArray<{ readonly id: string; readonly note?: string }>;
+  readonly selected: string | null;
+  readonly onPick: (id: string) => void;
+}) => (
+  <section>
+    <h2>{props.title}</h2>
+    <ul>
+      {props.items.map((item) => (
+        <li key={item.id}>
+          <button type="button" aria-pressed={item.id === props.selected} onClick={() => props.onPick(item.id)}>
+            {item.id}
+            {item.note === undefined ? null : <span className="state">{item.note}</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
+const Conversation = (props: { readonly seat: string }) => {
+  const { data, error } = useConversation(props.seat);
+  return (
+    <section>
+      <h2>Conversation: {props.seat}</h2>
+      {error === undefined ? null : <div className="error">{error}</div>}
+      {data?.entries.length === 0 ? <p>No conversation yet.</p> : null}
+      {data?.entries.map((entry, index) => (
+        <div className={`entry ${entry.kind}`} key={index}>
+          <small>
+            {entry.kind === 'tool_use' ? `tool use: ${entry.tool}` : entry.kind.replace('_', ' ')} {entry.timestamp}
+          </small>
+          {entry.kind === 'tool_use' ? entry.input : entry.text}
+        </div>
+      ))}
+    </section>
+  );
+};
+
+const useConversation = (seat: string) =>
+  usePoll(`/api/seats/${encodeURIComponent(seat)}/conversation`, ConversationResponse);
+
+const MessageLog = (props: { readonly team: string }) => {
+  const { data, error } = usePoll(`/api/teams/${encodeURIComponent(props.team)}/messages`, MessagesResponse);
+  return (
+    <section className="log">
+      <h2>Message log: {props.team}</h2>
+      {error === undefined ? null : <div className="error">{error}</div>}
+      {data?.messages.length === 0 ? <p>No messages.</p> : null}
+      {data?.messages.map((message) => (
+        <div className="msg" key={message.id}>
+          <small>
+            {message.sender} to {message.recipient} [{message.state}] {time(message.created_at)}
+          </small>
+          {message.body}
+        </div>
+      ))}
+    </section>
+  );
+};
+
+export const App = () => {
+  const seats = usePoll('/api/seats', SeatsResponse);
+  const [team, setTeam] = useState<string | null>(null);
+  const [seat, setSeat] = useState<string | null>(null);
+  const teams = seats.data === undefined ? [] : runningTeams(seats.data);
+  const teamSeats = seats.data?.teams.find((group) => group.team === team)?.seats ?? [];
+  return (
+    <>
+      <header>
+        <strong>Rigs</strong>
+      </header>
+      {seats.error === undefined ? null : <div className="error">{seats.error}</div>}
+      <main>
+        <Picker
+          title="Teams"
+          items={teams.map((id) => ({ id }))}
+          selected={team}
+          onPick={(id) => {
+            setTeam(id);
+            setSeat(null);
+          }}
+        />
+        {team === null ? (
+          <p>Pick a team.</p>
+        ) : (
+          <Picker
+            title="Seats"
+            items={teamSeats.map((s) => ({ id: s.seat, note: s.state }))}
+            selected={seat}
+            onPick={setSeat}
+          />
+        )}
+        {seat === null ? null : <Conversation key={seat} seat={seat} />}
+        {team === null ? null : <MessageLog key={team} team={team} />}
+      </main>
+    </>
+  );
+};

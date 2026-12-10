@@ -2,7 +2,7 @@ import { resolveSocketPath } from '@rigs/api/schemas';
 import { loadTeamSpec } from '@rigs/core';
 import { Effect } from 'effect';
 
-import { makeClient, withDaemon } from './client.ts';
+import { makeClient, withDaemon } from '@rigs/api/client';
 
 export const upUsage = 'usage: rig up <spec>';
 export const downUsage = 'usage: rig down <team>';

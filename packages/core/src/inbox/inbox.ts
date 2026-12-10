@@ -90,6 +90,17 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       execute: (team) =>
         sql`SELECT name, state, updated_at, cwd, runtime, team, account, guidance FROM seats WHERE team = ${team} ORDER BY name`,
     });
+    const listTeamMessages = SqlSchema.findAll({
+      Request: Schema.String,
+      Result: MessageRow,
+      execute: (team) => sql`
+        SELECT m.id, m.seat, m.sender, m.body, m.state, m.created_at, m.delivered_at
+        FROM messages m
+        WHERE m.seat IN (SELECT name FROM seats WHERE team = ${team})
+          OR m.sender IN (SELECT name FROM seats WHERE team = ${team})
+        ORDER BY m.id
+      `,
+    });
     const countRows = SqlSchema.findAll({
       Request: Schema.Void,
       Result: Schema.Struct({ seat: Schema.String, state: MessageState, n: Schema.Number }),
@@ -148,6 +159,14 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
         WHERE seat = ${seat} AND claude_session_id IS NOT NULL ORDER BY id DESC LIMIT 1
       `,
     });
+    const latestSessionWithTranscript = SqlSchema.findOneOption({
+      Request: Schema.String,
+      Result: Schema.Struct({ transcript_path: Schema.String }),
+      execute: (seat) => sql`
+        SELECT transcript_path FROM sessions
+        WHERE seat = ${seat} AND transcript_path IS NOT NULL ORDER BY id DESC LIMIT 1
+      `,
+    });
 
     const setState = (name: string, state: SeatState, now: number) =>
       sql`UPDATE seats SET state = ${state}, updated_at = ${now} WHERE name = ${name}`;
@@ -182,10 +201,14 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       `;
     });
 
-    /** Sets the Claude session id on the seat's open session, replacing an older one. Returns whether a row changed. */
-    const recordSessionId = Effect.fn('Inbox.recordSessionId')(function* (seat: string, sessionId: string) {
+    /** Sets the Claude session id and transcript path on the seat's open session, replacing older ones. Returns whether a row changed. */
+    const recordSession = Effect.fn('Inbox.recordSession')(function* (
+      seat: string,
+      sessionId: string,
+      transcriptPath: string,
+    ) {
       const changed = yield* sql<{ id: number }>`
-        UPDATE sessions SET claude_session_id = ${sessionId}
+        UPDATE sessions SET claude_session_id = ${sessionId}, transcript_path = ${transcriptPath}
         WHERE seat = ${seat} AND ended_at IS NULL
         RETURNING id
       `;
@@ -402,6 +425,11 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return yield* listTeamSeats(team);
     });
 
+    /** Every message to or from a seat of the team, oldest first. Unknown teams give none. */
+    const teamMessages = Effect.fn('Inbox.teamMessages')(function* (team: string) {
+      return yield* listTeamMessages(team);
+    });
+
     /** Per seat, how many messages are in each state; zero when none. Seats without messages are included. */
     const messageCounts = Effect.fn('Inbox.messageCounts')(function* () {
       const [seatRows, rows] = yield* Effect.all([listSeats(), countRows()]);
@@ -442,16 +470,24 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return withId._tag === 'None' ? undefined : withId.value.claude_session_id;
     });
 
+    /** The transcript path of the seat's newest session that has one. */
+    const latestTranscriptPath = Effect.fn('Inbox.latestTranscriptPath')(function* (seat: string) {
+      const row = yield* latestSessionWithTranscript(seat);
+      return row._tag === 'None' ? undefined : row.value.transcript_path;
+    });
+
     return {
+      latestTranscriptPath,
       resumeSessionId,
       seatsOfTeam,
+      teamMessages,
       messageCounts,
       endSessions,
       seats,
       seat,
       registerSeat,
       openSession,
-      recordSessionId,
+      recordSession,
       send,
       requeueStale,
       seatEvent,

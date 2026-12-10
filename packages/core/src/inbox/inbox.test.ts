@@ -79,12 +79,12 @@ describe('Inbox', () => {
       const inbox = yield* Inbox;
       const sql = yield* SqlClient.SqlClient;
       yield* registerIdle(inbox, 'a');
-      expect(yield* inbox.recordSessionId('a', 'c1')).toBe(false);
+      expect(yield* inbox.recordSession('a', 'c1', '/t1')).toBe(false);
       yield* inbox.openSession('a', 't7');
-      expect(yield* inbox.recordSessionId('a', 'c1')).toBe(true);
-      expect(yield* inbox.recordSessionId('a', 'c2')).toBe(true);
+      expect(yield* inbox.recordSession('a', 'c1', '/t1')).toBe(true);
+      expect(yield* inbox.recordSession('a', 'c2', '/t2')).toBe(true);
       yield* inbox.seatEvent('a', { _tag: 'Finished', exitCode: 0 });
-      expect(yield* inbox.recordSessionId('a', 'c3')).toBe(false);
+      expect(yield* inbox.recordSession('a', 'c3', '/t3')).toBe(false);
       expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c2' }]);
     }).pipe(Effect.provide(TestLayer)),
   );
@@ -254,6 +254,7 @@ describe('Inbox', () => {
         '0005_seat_team': _team,
         '0006_seat_guidance': _guidance,
         '0007_session_stopped': _stopped,
+        '0008_session_transcript_path': _transcript,
         ...upTo4
       } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo4) });
@@ -273,6 +274,29 @@ describe('Inbox', () => {
         },
       ]);
     }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
+  );
+
+  it.effect('lists the messages to or from a team, oldest first', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a', { ...seatRecord, team: 't1' });
+      yield* inbox.registerSeat('b', { ...seatRecord, team: 't1' });
+      yield* inbox.registerSeat('c', { ...seatRecord, team: 't2' });
+      yield* inbox.registerSeat('d', { ...seatRecord, team: 't2' });
+      yield* inbox.send('a', 'user', 'm1');
+      yield* inbox.send('c', 'd', 'other team');
+      yield* inbox.send('c', 'a', 'from t1 to t2');
+      yield* inbox.send('b', 'c', 'm3');
+      const rows = yield* inbox.teamMessages('t1');
+      expect(rows.map((r) => [r.seat, r.sender, r.body])).toEqual([
+        ['a', 'user', 'm1'],
+        ['c', 'a', 'from t1 to t2'],
+        ['b', 'c', 'm3'],
+      ]);
+      expect(rows.map((r) => r.id)).toEqual(rows.map((r) => r.id).toSorted((x, y) => x - y));
+      expect((yield* inbox.teamMessages('t2')).map((r) => r.body)).toEqual(['other team', 'from t1 to t2', 'm3']);
+      expect(yield* inbox.teamMessages('none')).toEqual([]);
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect('stores team and account and lists a team', () =>
@@ -326,7 +350,11 @@ describe('Inbox', () => {
   it.effect('migrates a database at 0006 and adds the stopped column', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { '0007_session_stopped': _stopped, ...upTo6 } = inboxMigrationRecord;
+      const {
+        '0007_session_stopped': _stopped,
+        '0008_session_transcript_path': _transcript,
+        ...upTo6
+      } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo6) });
       yield* sql`INSERT INTO seats (name, state, updated_at) VALUES ('old', 'idle', 5)`;
       yield* sql`INSERT INTO sessions (seat, claude_session_id, terminal, started_at) VALUES ('old', 'c1', 't', 1)`;
@@ -339,13 +367,29 @@ describe('Inbox', () => {
     }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
   );
 
+  it.effect('migrates a database at 0007 and adds the transcript_path column', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { '0008_session_transcript_path': _transcript, ...upTo7 } = inboxMigrationRecord;
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo7) });
+      yield* sql`INSERT INTO seats (name, state, updated_at) VALUES ('old', 'idle', 5)`;
+      yield* sql`INSERT INTO sessions (seat, claude_session_id, terminal, started_at) VALUES ('old', 'c1', 't', 1)`;
+      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
+      expect(yield* sql`SELECT claude_session_id, transcript_path FROM sessions`).toEqual([
+        { claude_session_id: 'c1', transcript_path: null },
+      ]);
+      const inbox = yield* Inbox;
+      expect(yield* inbox.latestTranscriptPath('old')).toBeUndefined();
+    }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
+  );
+
   describe('resumeSessionId', () => {
     it.effect('returns the id after a crash, undefined when the crashed session has none', () =>
       Effect.gen(function* () {
         const inbox = yield* Inbox;
         yield* registerIdle(inbox, 'a');
         yield* inbox.openSession('a', 't1');
-        yield* inbox.recordSessionId('a', 'c1');
+        yield* inbox.recordSession('a', 'c1', '/t1');
         yield* inbox.seatEvent('a', finished);
         expect(yield* inbox.resumeSessionId('a')).toBe('c1');
         yield* registerIdle(inbox, 'b');
@@ -361,7 +405,7 @@ describe('Inbox', () => {
         const sql = yield* SqlClient.SqlClient;
         yield* registerIdle(inbox, 'a');
         yield* inbox.openSession('a', 't1');
-        yield* inbox.recordSessionId('a', 'c1');
+        yield* inbox.recordSession('a', 'c1', '/t1');
         yield* sql`UPDATE sessions SET ended_at = 2 WHERE seat = 'a'`;
         yield* inbox.openSession('a', 't2');
         expect(yield* inbox.resumeSessionId('a')).toBe('c1');
@@ -374,7 +418,7 @@ describe('Inbox', () => {
         const sql = yield* SqlClient.SqlClient;
         yield* registerIdle(inbox, 'a');
         yield* inbox.openSession('a', 't1');
-        yield* inbox.recordSessionId('a', 'c1');
+        yield* inbox.recordSession('a', 'c1', '/t1');
         yield* inbox.endSessions('a');
         expect(yield* inbox.resumeSessionId('a')).toBeUndefined();
         expect(yield* sql`SELECT stopped FROM sessions`).toEqual([{ stopped: 1 }]);
@@ -403,6 +447,7 @@ describe('Inbox', () => {
         '0005_seat_team': _team,
         '0006_seat_guidance': _guidance,
         '0007_session_stopped': _stopped,
+        '0008_session_transcript_path': _transcript,
         ...phase1
       } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(phase1) });

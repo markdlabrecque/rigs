@@ -1,7 +1,7 @@
 import { resolveSocketPath } from '@rigs/api/schemas';
 import { Effect } from 'effect';
 
-import { makeClient, withDaemon } from './client.ts';
+import { makeClient, withDaemon } from '@rigs/api/client';
 
 export const sendUsage = 'usage: rig send <seat> <text>';
 

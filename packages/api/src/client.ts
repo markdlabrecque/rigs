@@ -1,4 +1,4 @@
-import { RigsApi } from '@rigs/api/http';
+import { RigsApi } from './http.ts';
 import { Effect, Layer } from 'effect';
 import { FetchHttpClient } from 'effect/http';
 import type { HttpClient } from 'effect/http';

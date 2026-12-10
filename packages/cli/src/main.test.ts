@@ -424,7 +424,7 @@ describe('rig up, down, ps', () => {
     const server = serve(
       socket,
       seen,
-      new Map([['GET /seats/a%40t', { body: { seat: 'a@t', guidance: 'be kind\nand brief' } }]]),
+      new Map([['GET /seats/a%40t', { body: { seat: 'a@t', guidance: 'be kind\nand brief', transcript_path: null } }]]),
     );
     try {
       const result = await runRig(['ps', '--seat', 'a@t'], { RIGS_SOCKET: socket });
@@ -466,8 +466,16 @@ describe('rig up, down, ps', () => {
 
   it('prints every command in usage', async () => {
     const result = await runRig([], {});
-    for (const word of ['send', 'inbox', 'up', 'down', 'ps', 'attach', 'daemon']) {
+    for (const word of ['send', 'inbox', 'up', 'down', 'ps', 'attach', 'ui', 'daemon']) {
       expect(result.stderr).toContain(`rig ${word}`);
     }
+  });
+});
+
+describe('rig ui', () => {
+  it('prints usage and exits 2 given any argument', async () => {
+    const result = await runRig(['ui', 'extra'], {});
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('usage: rig ui');
   });
 });

@@ -113,7 +113,7 @@ export const stop = Effect.fn('handlers.stop')(function* (seat: string, input: S
 /** Records the Claude session id on the seat's open session. A seat with no open session is logged and ignored. */
 export const sessionStart = Effect.fn('handlers.sessionStart')(function* (seat: string, input: SessionStartInput) {
   const inbox = yield* Inbox;
-  const recorded = yield* inbox.recordSessionId(seat, input.session_id);
+  const recorded = yield* inbox.recordSession(seat, input.session_id, input.transcript_path);
   if (!recorded) {
     yield* Effect.logWarning(`SessionStart for ${seat} ignored: no open session`);
   }
@@ -345,7 +345,25 @@ export const seatGuidance = Effect.fn('handlers.seatGuidance')(function* (seat: 
   if (row === undefined) {
     return yield* new SeatNotFound({ seat });
   }
-  return { seat: row.name, guidance: row.guidance };
+  const transcriptPath = yield* inbox.latestTranscriptPath(seat);
+  return { seat: row.name, guidance: row.guidance, transcript_path: transcriptPath ?? null };
+});
+
+/** Every message to or from the team's seats, oldest first. */
+export const teamMessages = Effect.fn('handlers.teamMessages')(function* (team: string) {
+  const inbox = yield* Inbox;
+  const rows = yield* inbox.teamMessages(team);
+  return {
+    messages: rows.map((row) => ({
+      id: row.id,
+      sender: row.sender,
+      recipient: row.seat,
+      body: row.body,
+      state: row.state,
+      created_at: row.created_at,
+      delivered_at: row.delivered_at,
+    })),
+  };
 });
 
 // Errors the API does not declare (unknown seat, host or database failures) become 500s.
@@ -385,7 +403,8 @@ const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
         Effect.catch((error) => (error._tag === 'AccountNeedsLauncher' ? Effect.fail(error) : Effect.die(error))),
       ),
     )
-    .handle('down', ({ payload }) => down(payload).pipe(Effect.orDie)),
+    .handle('down', ({ payload }) => down(payload).pipe(Effect.orDie))
+    .handle('messages', ({ params }) => teamMessages(params.team).pipe(Effect.orDie)),
 );
 
 /** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */
