@@ -286,6 +286,9 @@ describe('rig inbox', () => {
   });
 });
 
+const reply = (outcome: string) =>
+  new Map([['POST /teams/up', { body: { team: 't', seats: [{ seat: 'a@t', state: 'idle', cwd: '/wa', outcome }] } }]]);
+
 describe('rig up, down, ps', () => {
   let dir = '';
   beforeEach(() => {
@@ -336,10 +339,6 @@ describe('rig up, down, ps', () => {
     writeFileSync(join(dir, 'a.md'), 'guide');
     writeFileSync(join(dir, 'team.yaml'), 'team: t\nseats:\n  - name: a\n    cwd: ./wa\n    guidance: a.md\n');
     const socket = join(dir, 'fake.sock');
-    const reply = (outcome: string) =>
-      new Map([
-        ['POST /teams/up', { body: { team: 't', seats: [{ seat: 'a@t', state: 'idle', cwd: '/wa', outcome }] } }],
-      ]);
     for (const [outcome, out, err] of [
       ['running', 'team t is already running; nothing changed\n', ''],
       [
