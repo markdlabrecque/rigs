@@ -441,7 +441,7 @@ plan; slice B depends on slice A.
   carries `transcript_path`; the daemon stores it on the seat's session row next to the Claude session id (an
   additive migration). Only user, assistant and tool records are read, validated with Effect Schema; unknown record
   types are skipped. Rigs never writes to the file. The format isn't a public contract, so pin the tested Claude
-  Code version, as for hooks.
+  Code version, as for hooks. Tested with Claude Code 2.1.341.
 - **Updates** come from polling every second or two, not live streaming.
 - **Frontend stack:** open. Keep it minimal and inside the existing guardrails (`tsrs` strict, oxlint, oxfmt,
   Vitest under Bun).

@@ -54,6 +54,13 @@
         "effect": "4.2.1",
       },
     },
+    "packages/ui": {
+      "name": "@rigs/ui",
+      "dependencies": {
+        "@rigs/api": "workspace:*",
+        "effect": "4.2.1",
+      },
+    },
   },
   "packages": {
     "@cloudflare/oxlint-config": ["@cloudflare/oxlint-config@0.2.0", "", { "dependencies": { "@nkzw/oxlint-config": "4.1.0" }, "peerDependencies": { "oxlint": "^1.94.0", "tsrs": ">=7.1.0-beta.tsrs2", "vite-plus": ">=1.7.0" }, "optionalPeers": ["oxlint", "tsrs", "vite-plus"] }, "sha512-HENc8yIzCuIPvUyQbX47UKv2kgA26iZt1XRsrlQXayJG6cWmBNlnHXfPy7oNCghqWpTBcbFRdGwsHd1Ahe3zhw=="],
@@ -163,6 +170,8 @@
     "@rigs/daemon": ["@rigs/daemon@workspace:packages/daemon"],
 
     "@rigs/hooks": ["@rigs/hooks@workspace:packages/hooks"],
+
+    "@rigs/ui": ["@rigs/ui@workspace:packages/ui"],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.4.0", "", { "os": "android", "cpu": "arm" }, "sha512-XvouOmCwiV6erLhn4u3gtzT3RE/tXmtG+0HS4r7t1sbUmSLzK4ZUsi8/dexfb/jGEgmjdh+9vWjsOz6pjpHw0Q=="],
 
