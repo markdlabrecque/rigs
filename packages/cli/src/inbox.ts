@@ -1,10 +1,7 @@
-import { RigsApi } from '@rigs/api/http';
 import { resolveSocketPath } from '@rigs/api/schemas';
-import { Effect, Layer } from 'effect';
-import { FetchHttpClient } from 'effect/http';
-import { HttpApiClient } from 'effect/http-api';
+import { Effect } from 'effect';
 
-import { unixFetch } from './client.ts';
+import { makeClient, withDaemon } from './client.ts';
 
 export const inboxUsage = 'usage: rig inbox [claim <id> | done <id>]';
 
@@ -17,7 +14,7 @@ const oneLine = (text: string) => text.replaceAll(/\s+/g, ' ').trim();
 
 const run = (socket: string, seat: string, verb: 'list' | 'claim' | 'done', id: number) =>
   Effect.gen(function* () {
-    const client = yield* HttpApiClient.make(RigsApi, { baseUrl: 'http://rigs' });
+    const client = yield* makeClient;
     if (verb === 'list') {
       const { messages } = yield* client.inbox.list({ query: { seat } });
       return { out: messages.map((m) => `${m.id} ${m.sender} ${m.state} ${oneLine(m.body)}\n`).join(''), err: '' };
@@ -34,8 +31,7 @@ const run = (socket: string, seat: string, verb: 'list' | 'claim' | 'done', id: 
           err: `rig: inbox: message ${e.id} is ${e.state}, expected ${e.expected}\n`,
         }),
     }),
-    Effect.provide(FetchHttpClient.layer),
-    Effect.provide(Layer.succeed(FetchHttpClient.Fetch, unixFetch(socket))),
+    (effect) => withDaemon(socket, effect),
   );
 
 /** `rig inbox [claim <id> | done <id>]`: resolves to the exit code. */

@@ -1,12 +1,8 @@
-import { RigsApi } from '@rigs/api/http';
 import { resolveSocketPath } from '@rigs/api/schemas';
 import { loadTeamSpec } from '@rigs/core';
-import { Effect, Layer } from 'effect';
-import { FetchHttpClient } from 'effect/http';
-import type { HttpClient } from 'effect/http';
-import { HttpApiClient } from 'effect/http-api';
+import { Effect } from 'effect';
 
-import { unixFetch } from './client.ts';
+import { makeClient, withDaemon } from './client.ts';
 
 export const upUsage = 'usage: rig up <spec>';
 export const downUsage = 'usage: rig down <team>';
@@ -20,14 +16,6 @@ interface Outcome {
   readonly err: string;
   readonly code: number;
 }
-
-const withDaemon = <A, E>(socket: string, effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
-  effect.pipe(
-    Effect.provide(FetchHttpClient.layer),
-    Effect.provide(Layer.succeed(FetchHttpClient.Fetch, unixFetch(socket))),
-  );
-
-const makeClient = HttpApiClient.make(RigsApi, { baseUrl: 'http://rigs' });
 
 const finish = async (command: string, socket: string, run: () => Promise<Outcome>) => {
   try {
