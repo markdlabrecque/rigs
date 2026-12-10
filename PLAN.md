@@ -150,8 +150,9 @@ The stack is TypeScript on Bun with Effect; see "Decisions so far".
   They're installed in each managed launch's own settings, not the user's global settings.
 - **Agents send messages** through the CLI (`rig send <seat> "<text>"`) from Bash, or through an MCP tool.
   Start with the CLI; add MCP if the CLI proves awkward for agents.
-- **Seat guidance:** a managed block in each seat's `CLAUDE.md` saying who the agent is, who its teammates are, and
-  how to read and close messages.
+- **Seat guidance:** text the daemon builds per seat and passes at launch with `--append-system-prompt`: who the
+  agent is, who its teammates are, how to send, read and close messages, then the role text from the seat's guidance
+  file. Rigs writes nothing into the seat's folder.
 
 ## CLI
 
@@ -376,7 +377,26 @@ Deferred: the Herdr fallback terminal host (until hc fails us; the interface alr
 
 ### Phase 3: teams and the CLI
 
-Team spec format, `up`, `down`, `ps`, `send`, `inbox`, `attach`. Managed `CLAUDE.md` blocks.
+Phase 2 left a daemon with a seat start route and `rig send`. Phase 3 is two slices, each its own issue and inflow
+plan; slice B depends on slice A.
+
+1. **Run a team.** A team spec in YAML (team name, optional team account, and seats with a name, working folder,
+   guidance file and optional account), validated with Effect Schema. `rig daemon start` / `stop`, `rig up <spec>`,
+   `rig down <team>`, `rig ps` (seats, state, inbox counts) and `rig attach <seat>` (a thin wrapper over
+   `hc attach`). `rig up` starts seats and nothing more; a seat stuck on the trust dialog (hc `blocked`) is reported,
+   not waited on. The spec's account pin goes through the `claude-code` adapter (see "Decisions so far").
+   Exit: a two-seat team starts from a spec, `rig ps` shows both idle, `rig send` between them works and `rig down`
+   stops both; a seat in an untrusted folder is reported as blocked by `rig up`.
+2. **Agents handle their mail.** `rig inbox` for an agent (its seat from `RIGS_SEAT`): list its messages, claim
+   one, mark it done (`delivered` → `claimed` → `done`). Seat guidance passed with `--append-system-prompt` (see
+   "Architecture"), stored on the seat so a phase 4 restore can pass it again, and visible from the CLI. Check that
+   the appended prompt survives `/clear` and compaction and passes through the launcher. Redelivery of delivered but
+   unclaimed mail stays in phase 4.
+   Exit: an agent started by `rig up` knows its name and teammates without being told in chat, and uses `rig inbox`
+   to claim and close a message sent to it.
+
+Out of phase 3: the Herdr fallback host, the `terminal` adapter, layout, and phase 4's restore, liveness and
+redelivery.
 
 ### Phase 4: restore and resilience
 
@@ -442,6 +462,10 @@ and failure cases, not code to copy.
 - Phase 2 scope (2026-12-09): seats and sessions. Deferred: the Herdr fallback terminal host, until hc fails us
   (the interface already leaves room), and the `terminal` runtime adapter, until a non-Claude seat is needed.
   Capturing the Claude session id from `SessionStart` moves from phase 3 to phase 2.
+- Phase 3 scope (2026-12-10): two slices, "run a team" then "agents handle their mail", each its own issue and
+  inflow plan. Seat guidance is passed per launch with `--append-system-prompt`, built by the daemon for each seat,
+  instead of managed blocks in `CLAUDE.md` files. Two seats can share one folder, and it matches passing hooks per
+  launch. Rigs writes nothing into a seat's folder.
 - Hybrid delivery: hooks for busy seats, a confirmed-idle doorbell for idle seats.
 - Seat state comes only from hc's turn and status events (2026-12-09). Hooks only carry mail; the `Stop` hook may
   hand over waiting mail early, but never changes state. The race is closed by applying arrivals and turn ends one
