@@ -40,11 +40,6 @@ const up = (spec: string, socket: string) =>
     const result = yield* client.teams.up({ payload: decoded.success }).pipe(
       Effect.map((value) => ({ ok: true as const, value })),
       Effect.catchTags({
-        TeamRunning: (e) =>
-          Effect.succeed({
-            ok: false as const,
-            message: `team ${e.team} is already running (${e.seats.join(', ')}); run rig down ${e.team} first`,
-          }),
         AccountNeedsLauncher: (e) => Effect.succeed({ ok: false as const, message: e.message }),
       }),
     );
@@ -53,15 +48,27 @@ const up = (spec: string, socket: string) =>
     }
     const lines: Array<string> = [];
     const warnings: Array<string> = [];
-    for (const seat of result.value.seats) {
-      lines.push(`${seat.seat} ${seat.state}`);
+    const notes: Array<string> = [];
+    const { seats } = result.value;
+    if (seats.every((seat) => seat.outcome === 'running')) {
+      return {
+        out: `team ${result.value.team} is already running; nothing changed\n`,
+        err: '',
+        code: 0,
+      } satisfies Outcome;
+    }
+    for (const seat of seats) {
+      lines.push(`${seat.seat} ${seat.state} ${seat.outcome}`);
+      if (seat.outcome === 'fresh_after_failed_resume') {
+        notes.push(`rig: ${seat.seat} could not resume; started fresh`);
+      }
       if (seat.state === 'blocked') {
         warnings.push(`rig: ${seat.seat} is blocked: trust the folder ${seat.cwd}`);
       }
     }
     return {
       out: lines.map((line) => `${line}\n`).join(''),
-      err: warnings.map((line) => `${line}\n`).join(''),
+      err: [...notes, ...warnings].map((line) => `${line}\n`).join(''),
       code: warnings.length > 0 ? 1 : 0,
     } satisfies Outcome;
   }).pipe((effect) => withDaemon(socket, effect));

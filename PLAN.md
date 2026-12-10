@@ -400,8 +400,29 @@ redelivery.
 
 ### Phase 4: restore and resilience
 
-Restore seats with `claude --resume <id>` after a crash, a daemon restart or a reboot. Liveness checks, redelivery,
-replacing a session behind a seat when its context fills up.
+Phase 3 left seats that are marked `dead` when they exit or when the daemon starts and finds them gone, and a
+`rig up` that starts a team's seats fresh. Phase 4 is two slices, each its own issue and inflow plan; slice B
+depends on slice A. Restore happens only on request: `rig up` brings dead seats back, the daemon never relaunches
+a seat on its own.
+
+1. **Bring seats back.** `rig up` on a team resumes each seat that died unexpectedly with `claude --resume <id>`,
+   using the seat's last Claude session id, its folder, account and the guidance it was started with, so the agent
+   keeps its conversation. Live seats are left alone. A seat stopped with `rig down` starts fresh from the spec. If
+   the resume fails (the process ends before hc reports idle or blocked), the seat starts fresh and `rig up` says
+   so. This covers a seat crash, a daemon restart and a reboot. `rig daemon start` makes sure hc's core is
+   running, since nothing starts it after a reboot. On daemon start, a seat still busy from its launch is re-synced
+   with hc: if hc says idle or done, it becomes idle and waiting mail rings.
+   Exit: kill a seat and restart the daemon; `rig up` resumes it and it remembers something from before. A
+   reboot-like case (hc's core stopped) is covered by `rig daemon start` and `rig up`. Checked end to end with a
+   real seat, not only the fake-host restart test.
+2. **Don't lose mail.** At-least-once delivery (see "Message delivery"): mail `delivered` but not `claimed` after
+   a timeout goes back to `queued` and is delivered again. The timeout defaults to 10 minutes and is changed with
+   `RIGS_REDELIVERY_TIMEOUT_MS`. Mail queued for a dead seat is delivered once the seat is resumed.
+   Exit: a message delivered and never claimed is delivered again after the timeout; a message sent to a dead seat
+   arrives after `rig up` resumes it.
+
+Out of phase 4: restoring seats automatically, replacing a session when its context fills, new liveness checks,
+the Herdr fallback host and the `terminal` adapter.
 
 ### Phase 5: chat UI
 
@@ -466,6 +487,11 @@ and failure cases, not code to copy.
   inflow plan. Seat guidance is passed per launch with `--append-system-prompt`, built by the daemon for each seat,
   instead of managed blocks in `CLAUDE.md` files. Two seats can share one folder, and it matches passing hooks per
   launch. Rigs writes nothing into a seat's folder.
+- Phase 4 scope (2026-12-10): two slices, "bring seats back" then "don't lose mail". Restore happens on request:
+  `rig up` resumes a team's dead seats; the daemon never relaunches a seat on its own. Cut: replacing a session
+  when its context fills (Claude Code compacts on its own, and guidance survives `/compact`, shown in phase 3
+  slice B), and new liveness checks (hc's exit events, the startup reconcile and the waking timeout already catch
+  dead seats).
 - Hybrid delivery: hooks for busy seats, a confirmed-idle doorbell for idle seats.
 - Seat state comes only from hc's turn and status events (2026-12-09). Hooks only carry mail; the `Stop` hook may
   hand over waiting mail early, but never changes state. The race is closed by applying arrivals and turn ends one

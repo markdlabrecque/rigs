@@ -5,11 +5,12 @@ import { BunHttpServer, BunRuntime } from '@effect/platform-bun';
 import { HttpApiBuilder } from 'effect/http-api';
 import { HttpRouter } from 'effect/http';
 import { Effect, Layer } from 'effect';
+import type { Duration } from 'effect';
 import { RigsApi } from '@rigs/api/http';
-import { resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
+import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
 import { Inbox, InboxMigrations } from '@rigs/core';
 
-import { DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
+import { DEFAULT_REDELIVERY_TIMEOUT, DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
 import { HandlersLive } from './handlers.ts';
 import { HcTerminalHost, hcSocketPath } from './host/index.ts';
 import { LaunchConfig } from './runtime/claude-code.ts';
@@ -19,7 +20,7 @@ const env = process.env;
 const socket = resolveSocketPath(env);
 const stateDir = resolveStateDir(env);
 // Seats live in a Rigs-owned hc session, never the person's default one.
-const hcEnv = { ...env, HC_SESSION: env['HC_SESSION'] ?? 'rigs' };
+const hcEnv = { ...env, HC_SESSION: resolveHcSession(env) };
 
 const rigPath = env['RIG_BIN'] ?? Bun.which('rig') ?? '';
 if (!isAbsolute(rigPath)) {
@@ -37,9 +38,14 @@ rmSync(socket, { force: true });
 const Database = InboxMigrations.pipe(Layer.provideMerge(SqliteClient.layer({ filename: join(stateDir, 'rigs.db') })));
 const InboxLive = Inbox.layer.pipe(Layer.provideMerge(Database));
 const HostLive = HcTerminalHost({ socketPath: hcSocketPath(hcEnv) });
-const wakingMs = Number(env['RIGS_WAKING_TIMEOUT_MS']);
+/** A positive finite number of milliseconds from the environment, else the fallback. */
+const durationFromEnv = (name: string, fallback: Duration.Input): Duration.Input => {
+  const ms = Number(env[name]);
+  return Number.isFinite(ms) && ms > 0 ? ms : fallback;
+};
 const FollowerLive = SeatFollower.layerWith({
-  wakingTimeout: Number.isFinite(wakingMs) && wakingMs > 0 ? wakingMs : DEFAULT_WAKING_TIMEOUT,
+  wakingTimeout: durationFromEnv('RIGS_WAKING_TIMEOUT_MS', DEFAULT_WAKING_TIMEOUT),
+  redeliveryTimeout: durationFromEnv('RIGS_REDELIVERY_TIMEOUT_MS', DEFAULT_REDELIVERY_TIMEOUT),
 }).pipe(
   Layer.provideMerge(
     Layer.mergeAll(InboxLive, HostLive, Layer.succeed(LaunchConfig, { settingsFile, socket, rigPath, env: hcEnv })),

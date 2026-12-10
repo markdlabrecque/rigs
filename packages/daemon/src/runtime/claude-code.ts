@@ -16,6 +16,8 @@ export const claudeCodeArgv = (options: {
   readonly account?: 'work' | 'personal' | undefined;
   /** The seat's guidance, appended to Claude's system prompt. */
   readonly guidance: string;
+  /** The Claude session to resume; when set, the argv gets `--resume <id>`. */
+  readonly sessionId?: string | undefined;
 }): ReadonlyArray<string> => {
   const claudeVars = Object.keys(options.env)
     .filter((name) => name.startsWith('CLAUDE'))
@@ -28,6 +30,7 @@ export const claudeCodeArgv = (options: {
     `RIGS_SOCKET=${options.socket}`,
     launcher,
     ...(options.account === undefined ? [] : [`--${options.account}`]),
+    ...(options.sessionId === undefined ? [] : ['--resume', options.sessionId]),
     '--settings',
     options.settingsFile,
     '--append-system-prompt',

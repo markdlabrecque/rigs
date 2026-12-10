@@ -1,3 +1,4 @@
+import { resolveHcSession } from '@rigs/api/schemas';
 import { hcName } from '@rigs/core';
 
 export const attachUsage = 'usage: rig attach <seat>';
@@ -9,7 +10,7 @@ export const attach = async (args: ReadonlyArray<string>, env: Readonly<Record<s
     process.stderr.write(`${attachUsage}\n`);
     return 2;
   }
-  const session = env['HC_SESSION'] ?? 'rigs';
+  const session = resolveHcSession(env);
   try {
     const proc = Bun.spawn(['hc', 'attach', hcName(seat)], {
       stdin: 'inherit',

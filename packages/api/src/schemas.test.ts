@@ -7,6 +7,7 @@ import {
   InboxMessageRequest,
   InboxWrongState,
   PostToolUseReply,
+  resolveHcSession,
   SessionStartInput,
   SessionStartReply,
   StopInput,
@@ -16,6 +17,13 @@ import {
 } from './schemas.ts';
 
 const base = { session_id: 's1', transcript_path: '/t.jsonl', cwd: '/w', prompt_id: 'p1' };
+
+describe('resolveHcSession', () => {
+  it('uses HC_SESSION, else rigs', () => {
+    expect(resolveHcSession({ HC_SESSION: 'x' })).toBe('x');
+    expect(resolveHcSession({})).toBe('rigs');
+  });
+});
 
 describe('hook inputs', () => {
   it('decodes UserPromptSubmit, ignoring extra fields', () => {

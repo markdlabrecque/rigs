@@ -138,6 +138,8 @@ export const UpResponse = Schema.Struct({
       seat: Schema.String,
       state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
       cwd: Schema.String,
+      /** What `up` did: left a live seat, resumed or freshly started a dead one, or started fresh after a failed resume. */
+      outcome: Schema.Literals(['resumed', 'fresh', 'fresh_after_failed_resume', 'running']),
     }),
   ),
 });
@@ -211,13 +213,6 @@ export class SeatNotFound extends Schema.TaggedError<SeatNotFound>()(
   { httpApiStatus: 404 },
 ) {}
 
-/** `up` found seats of the team that are registered and not dead. Nothing was started. */
-export class TeamRunning extends Schema.TaggedError<TeamRunning>()(
-  'TeamRunning',
-  { team: Schema.String, seats: Schema.Array(Schema.String) },
-  { httpApiStatus: 409 },
-) {}
-
 /** `up` needs an account pin, which only the launcher (`RIGS_CLAUDE`) understands. Nothing was started. */
 export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLauncher>()(
   'AccountNeedsLauncher',
@@ -251,6 +246,10 @@ export const resolveSocketPath = (env: Readonly<Record<string, string | undefine
   const runtimeDir = env['XDG_RUNTIME_DIR'];
   return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/rigs.sock`;
 };
+
+/** The hc session Rigs' seats live in: `HC_SESSION` if set, else `rigs`, never the person's default session. */
+export const resolveHcSession = (env: Readonly<Record<string, string | undefined>>): string =>
+  env['HC_SESSION'] ?? 'rigs';
 
 /**
  * The folder for daemon state (database, pid file, log): `RIGS_STATE_DIR` if set, else `rigs` under

@@ -62,6 +62,12 @@ export interface SendResult {
   readonly action: ArrivalAction;
 }
 
+export interface RequeueResult {
+  readonly requeued: number;
+  /** `RingDoorbell` when mail was requeued for an idle seat, which is now waking; otherwise undefined or `Hold`. */
+  readonly action: ArrivalAction | undefined;
+}
+
 export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
   make: Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -129,6 +135,20 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       `,
     });
 
+    const latestSession = SqlSchema.findOneOption({
+      Request: Schema.String,
+      Result: Schema.Struct({ stopped: Schema.NullOr(Schema.Number) }),
+      execute: (seat) => sql`SELECT stopped FROM sessions WHERE seat = ${seat} ORDER BY id DESC LIMIT 1`,
+    });
+    const latestSessionWithId = SqlSchema.findOneOption({
+      Request: Schema.String,
+      Result: Schema.Struct({ claude_session_id: Schema.String }),
+      execute: (seat) => sql`
+        SELECT claude_session_id FROM sessions
+        WHERE seat = ${seat} AND claude_session_id IS NOT NULL ORDER BY id DESC LIMIT 1
+      `,
+    });
+
     const setState = (name: string, state: SeatState, now: number) =>
       sql`UPDATE seats SET state = ${state}, updated_at = ${now} WHERE name = ${name}`;
 
@@ -186,6 +206,35 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
           yield* setState(seat, action.nextSeatState, now);
         }
         const result: SendResult = { id: inserted.id, action };
+        return result;
+      }).pipe(sql.withTransaction);
+    });
+
+    /**
+     * Moves the seat's delivered mail that is at least `timeoutMillis` old back to queued, then applies
+     * `onMessageArrival` as `send` does. Changes nothing when no mail was stale.
+     */
+    const requeueStale = Effect.fn('Inbox.requeueStale')(function* (seat: string, timeoutMillis: number) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* Effect.gen(function* () {
+        const row = yield* findSeat(seat);
+        if (row._tag === 'None') {
+          return yield* new SeatNotFound({ seat });
+        }
+        const moved = yield* sql<{ id: number }>`
+          UPDATE messages SET state = 'queued', delivered_at = NULL
+          WHERE seat = ${seat} AND state = 'delivered' AND delivered_at <= ${now - timeoutMillis}
+          RETURNING id
+        `;
+        if (moved.length === 0) {
+          const none: RequeueResult = { requeued: 0, action: undefined };
+          return none;
+        }
+        const action = onMessageArrival(row.value.state);
+        if (action._tag === 'RingDoorbell') {
+          yield* setState(seat, action.nextSeatState, now);
+        }
+        const result: RequeueResult = { requeued: moved.length, action };
         return result;
       }).pipe(sql.withTransaction);
     });
@@ -375,12 +424,26 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
         if (row._tag === 'None') {
           return yield* new SeatNotFound({ seat });
         }
-        yield* sql`UPDATE sessions SET ended_at = ${now} WHERE seat = ${seat} AND ended_at IS NULL`;
+        yield* sql`UPDATE sessions SET ended_at = ${now}, stopped = 1 WHERE seat = ${seat} AND ended_at IS NULL`;
         yield* setState(seat, 'dead', now);
       }).pipe(sql.withTransaction);
     });
 
+    /**
+     * The Claude session id to resume for a seat: undefined when its latest session was stopped by `down`,
+     * else the id of the most recent session that recorded one (undefined when none did or the seat is unknown).
+     */
+    const resumeSessionId = Effect.fn('Inbox.resumeSessionId')(function* (seat: string) {
+      const latest = yield* latestSession(seat);
+      if (latest._tag === 'None' || latest.value.stopped === 1) {
+        return undefined;
+      }
+      const withId = yield* latestSessionWithId(seat);
+      return withId._tag === 'None' ? undefined : withId.value.claude_session_id;
+    });
+
     return {
+      resumeSessionId,
       seatsOfTeam,
       messageCounts,
       endSessions,
@@ -390,6 +453,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       openSession,
       recordSessionId,
       send,
+      requeueStale,
       seatEvent,
       wakingTimedOut,
       takeMail,
