@@ -1,3 +1,5 @@
+import { hcName } from '@rigs/core';
+
 export const attachUsage = 'usage: rig attach <seat>';
 
 /** `rig attach <seat>`: runs `hc attach <seat>` on the terminal and resolves to hc's exit code. */
@@ -9,7 +11,7 @@ export const attach = async (args: ReadonlyArray<string>, env: Readonly<Record<s
   }
   const session = env['HC_SESSION'] ?? 'rigs';
   try {
-    const proc = Bun.spawn(['hc', 'attach', seat.replaceAll('@', '.')], {
+    const proc = Bun.spawn(['hc', 'attach', hcName(seat)], {
       stdin: 'inherit',
       stdout: 'inherit',
       stderr: 'inherit',

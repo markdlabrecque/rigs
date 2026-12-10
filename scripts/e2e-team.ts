@@ -21,6 +21,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { hcName } from '../packages/core/src/seat.ts';
 import { log, makeHarness } from './e2e-lib.ts';
 
 const h = makeHarness({ name: 'team', startDaemon: false });
@@ -58,9 +59,6 @@ const rig = async (args: ReadonlyArray<string>, extraEnv: Record<string, string>
   const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   return { code: await proc.exited, out: out.trim(), err: err.trim() };
 };
-
-// hc names use '.' where the address has '@'.
-const hcName = (seat: string) => seat.replaceAll('@', '.');
 
 const psLine = async (address: string): Promise<string | undefined> => {
   const { out } = await rig(['ps']);

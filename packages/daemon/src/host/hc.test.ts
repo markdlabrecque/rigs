@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@effect/vitest';
 import { Effect, Schema, Stream } from 'effect';
 
-import { hcName, hcSocketPath, makeHcHost, toSeatEvent } from './hc.ts';
+import { hcName } from '@rigs/core';
+
+import { hcSocketPath, makeHcHost, toSeatEvent } from './hc.ts';
 import type { Json } from './hc-rpc.ts';
 
 const RequestSchema = Schema.Struct({

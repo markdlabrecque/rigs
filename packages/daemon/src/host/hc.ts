@@ -1,5 +1,5 @@
 import { Effect, Layer, Option, Result, Schema, Stream } from 'effect';
-import { Blocked, Finished, TurnEnded, TurnStarted } from '@rigs/core';
+import { Blocked, Finished, hcName, TurnEnded, TurnStarted } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
 import { connect } from './hc-rpc.ts';
@@ -9,9 +9,6 @@ import type { SeatStatus } from './terminal-host.ts';
 
 /** Every seat's terminal carries this label, set to the seat's hc name, so a subscription can find it. */
 export const SEAT_LABEL = 'rigs-seat';
-
-/** hc names allow no `@`, so a seat address `name@team` goes to hc as `name.team`. */
-export const hcName = (seat: string): string => seat.replaceAll('@', '.');
 
 /** `$XDG_RUNTIME_DIR/herdr-core/<HC_SESSION>.sock`. */
 export const hcSocketPath = (env: Readonly<Record<string, string | undefined>>): string => {

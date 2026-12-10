@@ -16,6 +16,9 @@ export type SeatState = typeof SeatState.Type;
 export const SeatRuntime = Schema.Literal('claude-code');
 export type SeatRuntime = typeof SeatRuntime.Type;
 
+/** hc names allow no `@`, so a seat address `name@team` goes to hc as `name.team`. */
+export const hcName = (seat: string): string => seat.replaceAll('@', '.');
+
 /** `delivered` means the text reached the agent; `done` means the agent handled it. */
 export const MessageState = Schema.Literals(['queued', 'delivered', 'claimed', 'done']);
 export type MessageState = typeof MessageState.Type;
