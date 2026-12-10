@@ -70,18 +70,19 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       Request: Schema.String,
       Result: SeatRow,
       execute: (name) =>
-        sql`SELECT name, state, updated_at, cwd, runtime, team, account FROM seats WHERE name = ${name}`,
+        sql`SELECT name, state, updated_at, cwd, runtime, team, account, guidance FROM seats WHERE name = ${name}`,
     });
     const listSeats = SqlSchema.findAll({
       Request: Schema.Void,
       Result: SeatRow,
-      execute: () => sql`SELECT name, state, updated_at, cwd, runtime, team, account FROM seats ORDER BY name`,
+      execute: () =>
+        sql`SELECT name, state, updated_at, cwd, runtime, team, account, guidance FROM seats ORDER BY name`,
     });
     const listTeamSeats = SqlSchema.findAll({
       Request: Schema.String,
       Result: SeatRow,
       execute: (team) =>
-        sql`SELECT name, state, updated_at, cwd, runtime, team, account FROM seats WHERE team = ${team} ORDER BY name`,
+        sql`SELECT name, state, updated_at, cwd, runtime, team, account, guidance FROM seats WHERE team = ${team} ORDER BY name`,
     });
     const countRows = SqlSchema.findAll({
       Request: Schema.Void,
@@ -139,15 +140,17 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
         readonly runtime: SeatRuntime;
         readonly team?: string | undefined;
         readonly account?: Account | undefined;
+        readonly guidance?: string | undefined;
       },
     ) {
       const now = yield* Clock.currentTimeMillis;
       yield* sql`
-        INSERT INTO seats (name, state, updated_at, cwd, runtime, team, account)
-        VALUES (${name}, 'busy', ${now}, ${record.cwd}, ${record.runtime}, ${record.team ?? null}, ${record.account ?? null})
+        INSERT INTO seats (name, state, updated_at, cwd, runtime, team, account, guidance)
+        VALUES (${name}, 'busy', ${now}, ${record.cwd}, ${record.runtime}, ${record.team ?? null}, ${record.account ?? null}, ${record.guidance ?? null})
         ON CONFLICT (name) DO UPDATE SET
           state = 'busy', updated_at = excluded.updated_at, cwd = excluded.cwd, runtime = excluded.runtime,
-          team = COALESCE(excluded.team, team), account = COALESCE(excluded.account, account)
+          team = COALESCE(excluded.team, team), account = COALESCE(excluded.account, account),
+          guidance = COALESCE(excluded.guidance, guidance)
       `.pipe(sql.withTransaction);
     });
 

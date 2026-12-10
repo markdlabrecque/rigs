@@ -247,13 +247,22 @@ describe('Inbox', () => {
   it.effect('migrates a database at 0004 and keeps its seats', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { '0005_seat_team': _team, ...upTo4 } = inboxMigrationRecord;
+      const { '0005_seat_team': _team, '0006_seat_guidance': _guidance, ...upTo4 } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo4) });
       yield* sql`INSERT INTO seats (name, state, updated_at, cwd, runtime) VALUES ('old', 'idle', 5, '/w', 'claude-code')`;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
       const inbox = yield* Inbox;
       expect(yield* inbox.seats()).toEqual([
-        { name: 'old', state: 'idle', updated_at: 5, cwd: '/w', runtime: 'claude-code', team: null, account: null },
+        {
+          name: 'old',
+          state: 'idle',
+          updated_at: 5,
+          cwd: '/w',
+          runtime: 'claude-code',
+          team: null,
+          account: null,
+          guidance: null,
+        },
       ]);
     }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
   );
@@ -313,6 +322,7 @@ describe('Inbox', () => {
         '0003_seat_record': _seat,
         '0004_create_sessions': _sessions,
         '0005_seat_team': _team,
+        '0006_seat_guidance': _guidance,
         ...phase1
       } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(phase1) });

@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { describe, expect, it } from '@effect/vitest';
 import { Context, Effect, Fiber, Layer, Stream } from 'effect';
@@ -152,11 +156,20 @@ describe('handlers', () => {
   it.effect('reports a seat blocked at launch as blocked', () => {
     const fake = makeFake('blocked');
     return Effect.gen(function* () {
-      const result = yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' });
+      const result = yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' });
       expect(result).toEqual({ seat: 'a', state: 'blocked' });
       expect(fake.launched).toEqual(['a']);
       expect(fake.argvs).toEqual([
-        ['env', 'RIGS_SEAT=a', 'RIGS_SOCKET=/r.sock', '/bin/router', '--settings', '/s.json'],
+        [
+          'env',
+          'RIGS_SEAT=a',
+          'RIGS_SOCKET=/r.sock',
+          '/bin/router',
+          '--settings',
+          '/s.json',
+          '--append-system-prompt',
+          '',
+        ],
       ]);
     }).pipe(Effect.provide(fake.layer));
   });
@@ -178,7 +191,7 @@ describe('handlers', () => {
     );
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp', team: 't' }));
+      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' }));
       yield* Effect.sleep('300 millis');
       expect(yield* inbox.seatState('a')).toBe('busy');
       expect(fiber.pollUnsafe()).toBeUndefined();
@@ -190,14 +203,20 @@ describe('handlers', () => {
   it.live('settles a seat from hc status when the first idle event was missed', () => {
     const fake = makeFake('idle', [], Stream.never, undefined, undefined, 10_000);
     return Effect.gen(function* () {
-      expect(yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' })).toEqual({ seat: 'a', state: 'idle' });
+      expect(yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' })).toEqual({
+        seat: 'a',
+        state: 'idle',
+      });
     }).pipe(Effect.provide(fake.layer));
   });
 
   it.live('returns the current state when the seat does not settle in time', () => {
     const fake = makeFake(null, [], undefined, undefined, undefined, 300);
     return Effect.gen(function* () {
-      expect(yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' })).toEqual({ seat: 'a', state: 'busy' });
+      expect(yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' })).toEqual({
+        seat: 'a',
+        state: 'busy',
+      });
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -218,7 +237,7 @@ describe('handlers', () => {
     );
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp', team: 't' }));
+      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' }));
       yield* Effect.sleep('200 millis');
       yield* sendMessage({ from: 'b', to: 'a', body: 'early' });
       expect(fake.sent).toEqual([]);
@@ -236,7 +255,7 @@ describe('handlers', () => {
     const fake = makeFake(null);
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' });
       expect(yield* sql`SELECT cwd, runtime FROM seats WHERE name = 'a'`).toEqual([
         { cwd: '/tmp', runtime: 'claude-code' },
       ]);
@@ -247,7 +266,7 @@ describe('handlers', () => {
     const fake = makeFake(null);
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' });
       expect(yield* sql`SELECT seat, terminal, ended_at FROM sessions`).toEqual([
         { seat: 'a', terminal: 't7', ended_at: null },
       ]);
@@ -258,7 +277,7 @@ describe('handlers', () => {
     const fake = makeFake(null, [{ _tag: 'TurnStarted' }]);
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' });
       for (let i = 0; i < 50 && (yield* inbox.seatState('a')) !== 'busy'; i += 1) {
         yield* Effect.yieldNow;
       }
@@ -267,6 +286,7 @@ describe('handlers', () => {
   });
 
   it.live('keeps following events after the teams.up request has finished', () => {
+    writeFileSync(join(tmpdir(), 'rigs-http-guidance.md'), 'role');
     const fake = makeFake(
       null,
       [],
@@ -294,7 +314,10 @@ describe('handlers', () => {
           new Request('http://localhost/teams/up', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ team: 't', seats: [{ name: 'a', cwd: '/tmp', guidance: '/g.md' }] }),
+            body: JSON.stringify({
+              team: 't',
+              seats: [{ name: 'a', cwd: '/tmp', guidance: join(tmpdir(), 'rigs-http-guidance.md') }],
+            }),
           }),
           services,
         ),
@@ -429,12 +452,15 @@ describe('hookSettings', () => {
 });
 
 describe('up', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rigs-up-'));
+  writeFileSync(join(dir, 'a.md'), 'Role of a.');
+  writeFileSync(join(dir, 'b.md'), 'Role of b.');
   const spec = {
     team: 't',
     account: 'work' as const,
     seats: [
-      { name: 'a', cwd: '/wa', guidance: '/ga' },
-      { name: 'b', cwd: '/wb', guidance: '/gb', account: 'personal' as const },
+      { name: 'a', cwd: '/wa', guidance: join(dir, 'a.md') },
+      { name: 'b', cwd: '/wb', guidance: join(dir, 'b.md'), account: 'personal' as const },
     ],
   };
 
@@ -461,9 +487,36 @@ describe('up', () => {
         ],
       });
       expect(fake.launched).toEqual(['a@t', 'b@t']);
-      expect(fake.argvs).toEqual([
-        ['env', 'RIGS_SEAT=a@t', 'RIGS_SOCKET=/r.sock', '/bin/router', '--work', '--settings', '/s.json'],
-        ['env', 'RIGS_SEAT=b@t', 'RIGS_SOCKET=/r.sock', '/bin/router', '--personal', '--settings', '/s.json'],
+      expect(fake.argvs.map((argv) => argv.slice(0, -1))).toEqual([
+        [
+          'env',
+          'RIGS_SEAT=a@t',
+          'RIGS_SOCKET=/r.sock',
+          '/bin/router',
+          '--work',
+          '--settings',
+          '/s.json',
+          '--append-system-prompt',
+        ],
+        [
+          'env',
+          'RIGS_SEAT=b@t',
+          'RIGS_SOCKET=/r.sock',
+          '/bin/router',
+          '--personal',
+          '--settings',
+          '/s.json',
+          '--append-system-prompt',
+        ],
+      ]);
+      const promptA = fake.argvs[0]?.at(-1) ?? '';
+      expect(promptA).toContain('a@t');
+      expect(promptA).toContain('b@t');
+      expect(promptA).toContain('/bin/rig send');
+      expect(promptA.endsWith('Role of a.')).toBe(true);
+      expect((yield* (yield* Inbox).seatsOfTeam('t')).map((row) => row.guidance)).toEqual([
+        promptA,
+        fake.argvs[1]?.at(-1),
       ]);
       const rows = yield* (yield* Inbox).seatsOfTeam('t');
       expect(rows.map((row) => [row.name, row.account])).toEqual([

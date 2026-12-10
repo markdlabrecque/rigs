@@ -14,6 +14,8 @@ export const claudeCodeArgv = (options: {
   readonly env: Readonly<Record<string, string | undefined>>;
   /** The account the seat is pinned to; when set, the launcher gets `--work` or `--personal`. */
   readonly account?: 'work' | 'personal' | undefined;
+  /** The seat's guidance, appended to Claude's system prompt. */
+  readonly guidance: string;
 }): ReadonlyArray<string> => {
   const claudeVars = Object.keys(options.env)
     .filter((name) => name.startsWith('CLAUDE'))
@@ -28,6 +30,8 @@ export const claudeCodeArgv = (options: {
     ...(options.account === undefined ? [] : [`--${options.account}`]),
     '--settings',
     options.settingsFile,
+    '--append-system-prompt',
+    options.guidance,
   ];
 };
 

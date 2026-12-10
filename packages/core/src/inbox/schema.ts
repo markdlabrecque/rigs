@@ -15,6 +15,7 @@ export const SeatRow = Schema.Struct({
   runtime: Schema.NullOr(SeatRuntime),
   team: Schema.NullOr(Schema.String),
   account: Schema.NullOr(Account),
+  guidance: Schema.NullOr(Schema.String),
 });
 export type SeatRow = typeof SeatRow.Type;
 
@@ -89,6 +90,11 @@ const addSeatTeam = Effect.gen(function* () {
   yield* sql`ALTER TABLE seats ADD COLUMN account TEXT`;
 });
 
+const addSeatGuidance = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE seats ADD COLUMN guidance TEXT`;
+});
+
 const createSessions = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
@@ -111,6 +117,7 @@ export const inboxMigrationRecord = {
   '0003_seat_record': addSeatRecord,
   '0004_create_sessions': createSessions,
   '0005_seat_team': addSeatTeam,
+  '0006_seat_guidance': addSeatGuidance,
 };
 
 /** Runs the inbox migrations; provide it above `Inbox.layer` so startup leaves a migrated database. */
