@@ -157,6 +157,40 @@ export const UpResponse = Schema.Struct({
 });
 export type UpResponse = typeof UpResponse.Type;
 
+export const DownRequest = Schema.Struct({ team: Schema.String });
+export type DownRequest = typeof DownRequest.Type;
+
+export const DownResponse = Schema.Struct({
+  team: Schema.String,
+  /** The seats `down` stopped, by address. Empty for an unknown team. */
+  seats: Schema.Array(Schema.String),
+});
+export type DownResponse = typeof DownResponse.Type;
+
+const SeatStateSchema = Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']);
+
+/** `GET /seats`: every seat, grouped by team. Seats with no team are in the group whose `team` is null. */
+export const PsResponse = Schema.Struct({
+  teams: Schema.Array(
+    Schema.Struct({
+      team: Schema.NullOr(Schema.String),
+      seats: Schema.Array(
+        Schema.Struct({
+          seat: Schema.String,
+          state: SeatStateSchema,
+          inbox: Schema.Struct({
+            queued: Schema.Number,
+            delivered: Schema.Number,
+            claimed: Schema.Number,
+            done: Schema.Number,
+          }),
+        }),
+      ),
+    }),
+  ),
+});
+export type PsResponse = typeof PsResponse.Type;
+
 /** `up` found seats of the team that are registered and not dead. Nothing was started. */
 export class TeamRunning extends Schema.TaggedError<TeamRunning>()(
   'TeamRunning',
