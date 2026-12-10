@@ -29,7 +29,7 @@ const makeHost = (fates: Map<string, Fate>, later: Map<string, Stream.Stream<Sea
       return Effect.succeed({
         live: fate === 'live',
         turn: 1,
-        status: 'idle',
+        status: 'working',
         pid: 1,
         exitCode: fate === 'finished' ? 3 : null,
       });
@@ -41,7 +41,7 @@ const makeHost = (fates: Map<string, Fate>, later: Map<string, Stream.Stream<Sea
 const daemonLayer = (file: string, host: TerminalHost['Service']) =>
   SeatFollower.layer.pipe(
     Layer.provideMerge(Layer.succeed(TerminalHost, host)),
-    Layer.provideMerge(Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: {} })),
+    Layer.provideMerge(Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: {}, settleTimeoutMillis: 0 })),
     Layer.provideMerge(Inbox.layer),
     Layer.provideMerge(InboxMigrations),
     Layer.provideMerge(SqliteClient.layer({ filename: file })),
@@ -91,7 +91,7 @@ describe('restart', () => {
     restart('live').pipe(
       Effect.tap(({ seats, sessions }) =>
         Effect.sync(() => {
-          expect(seats[0]).toMatchObject({ name: 'a', state: 'idle', cwd: '/w', runtime: 'claude-code' });
+          expect(seats[0]).toMatchObject({ name: 'a', state: 'busy', cwd: '/w', runtime: 'claude-code' });
           expect(sessions).toEqual([{ seat: 'a', claude_session_id: 'claude-1', ended_at: null, exit_code: null }]);
         }),
       ),

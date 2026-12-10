@@ -9,7 +9,7 @@ export const attach = async (args: ReadonlyArray<string>, env: Readonly<Record<s
   }
   const session = env['HC_SESSION'] ?? 'rigs';
   try {
-    const proc = Bun.spawn(['hc', 'attach', seat], {
+    const proc = Bun.spawn(['hc', 'attach', seat.replaceAll('@', '.')], {
       stdin: 'inherit',
       stdout: 'inherit',
       stderr: 'inherit',
