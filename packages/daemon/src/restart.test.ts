@@ -75,7 +75,7 @@ const restart = (fate: Fate, later: Map<string, Stream.Stream<SeatEvent>> = new 
   const host = makeHost(fates, later);
   return Effect.gen(function* () {
     yield* Effect.gen(function* () {
-      yield* startSeat({ seat: 'a', cwd: '/w', team: 't' });
+      yield* startSeat({ seat: 'a', cwd: '/w', team: 't', guidance: '' });
       yield* sessionStart('a', {
         session_id: 'claude-1',
         transcript_path: '/t',

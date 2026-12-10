@@ -15,6 +15,9 @@ import { Inbox } from '@rigs/core';
 import type { Account } from '@rigs/core';
 import type { MessageRow } from '@rigs/core';
 
+import { readFileSync } from 'node:fs';
+
+import { buildGuidance } from './guidance.ts';
 import { DOORBELL_LINE, SeatFollower } from './events.ts';
 
 export { DOORBELL_LINE };
@@ -125,6 +128,8 @@ interface StartSeatInput {
   readonly cwd: string;
   readonly team: string;
   readonly account?: Account | undefined;
+  /** The built guidance text, passed to claude with --append-system-prompt. */
+  readonly guidance: string;
 }
 
 /**
@@ -142,6 +147,7 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
     runtime: 'claude-code',
     team: request.team,
     account: request.account,
+    guidance: request.guidance,
   });
   const launched = yield* host.launch({
     seat: request.seat,
@@ -152,6 +158,7 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
       socket: config.socket,
       env: config.env,
       account: request.account,
+      guidance: request.guidance,
     }),
   });
   yield* inbox.openSession(request.seat, launched.terminal);
@@ -188,6 +195,7 @@ export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
     address: `${seat.name}@${spec.team}`,
     cwd: seat.cwd,
     account: seat.account ?? spec.account,
+    guidanceFile: seat.guidance,
   }));
   const pinned = planned.filter((seat) => seat.account !== undefined);
   if (pinned.length > 0 && config.env['RIGS_CLAUDE'] === undefined) {
@@ -203,11 +211,22 @@ export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
   }
   const seats = [];
   for (const seat of planned) {
+    const roleText = yield* Effect.try({
+      try: () => readFileSync(seat.guidanceFile, 'utf8'),
+      catch: (error) => error,
+    }).pipe(Effect.orDie);
+    const guidance = buildGuidance({
+      address: seat.address,
+      teammates: planned.filter((other) => other !== seat).map((other) => other.address),
+      rigPath: config.rigPath,
+      roleText,
+    });
     const started = yield* startSeat({
       seat: seat.address,
       cwd: seat.cwd,
       team: spec.team,
       account: seat.account,
+      guidance,
     });
     seats.push({ seat: started.seat, state: started.state, cwd: seat.cwd });
   }
