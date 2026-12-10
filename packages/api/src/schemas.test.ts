@@ -3,6 +3,9 @@ import { Schema } from 'effect';
 
 import {
   HookInput,
+  InboxListResponse,
+  InboxMessageRequest,
+  InboxWrongState,
   PostToolUseReply,
   SessionStartInput,
   SessionStartReply,
@@ -96,5 +99,22 @@ describe('hook replies', () => {
 
   it('rejects a reply tagged for another hook event', () => {
     expect(() => Schema.encodeUnknownSync(UserPromptSubmitReply)(toolReply)).toThrow(/hookEventName/);
+  });
+});
+
+describe('inbox schemas', () => {
+  it('decodes a claim request and rejects a non-numeric id', () => {
+    expect(Schema.decodeUnknownSync(InboxMessageRequest)({ seat: 'a', id: 3 })).toEqual({ seat: 'a', id: 3 });
+    expect(() => Schema.decodeUnknownSync(InboxMessageRequest)({ seat: 'a', id: '3' })).toThrow();
+  });
+
+  it('decodes a list response and rejects an unknown state', () => {
+    const message = { id: 1, sender: 'b', body: 'hi', state: 'delivered' };
+    expect(Schema.decodeUnknownSync(InboxListResponse)({ messages: [message] }).messages).toHaveLength(1);
+    expect(() => Schema.decodeUnknownSync(InboxListResponse)({ messages: [{ ...message, state: 'x' }] })).toThrow();
+  });
+
+  it('builds the wrong-state error', () => {
+    expect(new InboxWrongState({ id: 1, state: 'queued', expected: 'delivered' })._tag).toBe('InboxWrongState');
   });
 });

@@ -247,13 +247,22 @@ describe('Inbox', () => {
   it.effect('migrates a database at 0004 and keeps its seats', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { '0005_seat_team': _team, ...upTo4 } = inboxMigrationRecord;
+      const { '0005_seat_team': _team, '0006_seat_guidance': _guidance, ...upTo4 } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(upTo4) });
       yield* sql`INSERT INTO seats (name, state, updated_at, cwd, runtime) VALUES ('old', 'idle', 5, '/w', 'claude-code')`;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(inboxMigrationRecord) });
       const inbox = yield* Inbox;
       expect(yield* inbox.seats()).toEqual([
-        { name: 'old', state: 'idle', updated_at: 5, cwd: '/w', runtime: 'claude-code', team: null, account: null },
+        {
+          name: 'old',
+          state: 'idle',
+          updated_at: 5,
+          cwd: '/w',
+          runtime: 'claude-code',
+          team: null,
+          account: null,
+          guidance: null,
+        },
       ]);
     }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
   );
@@ -313,6 +322,7 @@ describe('Inbox', () => {
         '0003_seat_record': _seat,
         '0004_create_sessions': _sessions,
         '0005_seat_team': _team,
+        '0006_seat_guidance': _guidance,
         ...phase1
       } = inboxMigrationRecord;
       yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(phase1) });
@@ -326,5 +336,63 @@ describe('Inbox', () => {
       const inbox = yield* Inbox;
       expect(yield* inbox.seatState('old')).toBe('busy');
     }).pipe(Effect.provide(Inbox.layer.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' }))))),
+  );
+
+  it.effect('listMail marks queued mail delivered and lists delivered and claimed, not done', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* registerIdle(inbox, 'a');
+      const one = yield* inbox.send('a', 'b', 'one');
+      const two = yield* inbox.send('a', 'b', 'two');
+      yield* inbox.send('a', 'b', 'three');
+      const first = yield* inbox.listMail('a');
+      expect(first.map((m) => [m.body, m.state])).toEqual([
+        ['one', 'delivered'],
+        ['two', 'delivered'],
+        ['three', 'delivered'],
+      ]);
+      yield* inbox.claim('a', one.id);
+      yield* inbox.claim('a', two.id);
+      yield* inbox.done('a', two.id);
+      const again = yield* inbox.listMail('a');
+      expect(again.map((m) => [m.body, m.state])).toEqual([
+        ['one', 'claimed'],
+        ['three', 'delivered'],
+      ]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('claim then done move a message along, and each refuses the wrong state', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* registerIdle(inbox, 'a');
+      const sent = yield* inbox.send('a', 'b', 'one');
+      const early = yield* Effect.flip(inbox.claim('a', sent.id));
+      expect(early).toMatchObject({ _tag: 'WrongMessageState', state: 'queued', expected: 'delivered' });
+      yield* inbox.listMail('a');
+      const notClaimed = yield* Effect.flip(inbox.done('a', sent.id));
+      expect(notClaimed).toMatchObject({ _tag: 'WrongMessageState', state: 'delivered', expected: 'claimed' });
+      expect((yield* inbox.claim('a', sent.id)).state).toBe('claimed');
+      const twice = yield* Effect.flip(inbox.claim('a', sent.id));
+      expect(twice).toMatchObject({ _tag: 'WrongMessageState', state: 'claimed' });
+      expect((yield* inbox.done('a', sent.id)).state).toBe('done');
+      const after = yield* Effect.flip(inbox.done('a', sent.id));
+      expect(after).toMatchObject({ _tag: 'WrongMessageState', state: 'done' });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('refuses another seat message and an unknown id with the same error', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* registerIdle(inbox, 'a');
+      yield* registerIdle(inbox, 'c');
+      const sent = yield* inbox.send('a', 'b', 'one');
+      yield* inbox.listMail('a');
+      const other = yield* Effect.flip(inbox.claim('c', sent.id));
+      expect(other).toMatchObject({ _tag: 'MessageNotFound', seat: 'c', id: sent.id });
+      const unknown = yield* Effect.flip(inbox.done('a', 999));
+      expect(unknown).toMatchObject({ _tag: 'MessageNotFound', seat: 'a', id: 999 });
+      expect((yield* inbox.claim('a', sent.id)).state).toBe('claimed');
+    }).pipe(Effect.provide(TestLayer)),
   );
 });

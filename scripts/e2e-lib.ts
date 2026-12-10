@@ -6,9 +6,11 @@
  * `rig` and `rig-hook`, starts an hc core and the daemon; `finish()` kills the seats, stops both and removes the
  * folder, then exits non-zero if any check failed.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+
+import { hcName } from '../packages/core/src/seat.ts';
 
 export type Env = Record<string, string>;
 
@@ -77,6 +79,7 @@ export const makeHarness = (options: {
   env['RIGS_SOCKET'] = socket;
   env['RIGS_STATE_DIR'] = stateDir;
   env['RIG_HOOK'] = hookBinary;
+  env['RIG_BIN'] = rigBinary;
   env['RIGS_DAEMON'] = daemonBinary;
 
   const run = async (cmd: ReadonlyArray<string>, runOptions: { cwd?: string; allowFail?: boolean } = {}) => {
@@ -89,9 +92,9 @@ export const makeHarness = (options: {
     return out.trim();
   };
 
-  /** hc's status for the seat (`idle`, `working`, `done`, `blocked`), or undefined if it has none. */
+  /** hc's status for the seat address (`idle`, `working`, `done`, `blocked`), or undefined if it has none. */
   const seatStatus = async (seat: string): Promise<string | undefined> => {
-    const text = await run(['hc', 'get', seat, '--json'], { allowFail: true });
+    const text = await run(['hc', 'get', hcName(seat), '--json'], { allowFail: true });
     try {
       return stateOf(JSON.parse(text), true);
     } catch {
@@ -99,26 +102,33 @@ export const makeHarness = (options: {
     }
   };
 
-  const readPane = (seat: string) => run(['hc', 'read', seat, '--lines', '200'], { allowFail: true });
+  const readPane = (seat: string) => run(['hc', 'read', hcName(seat), '--lines', '200'], { allowFail: true });
 
-  /** Starts a seat through the daemon and returns the state it reported. */
-  const startSeat = async (seat: string, cwd: string): Promise<{ seat: string; state: string }> => {
-    seats.add(seat);
-    const response = await fetch('http://rigs/seats', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ seat, cwd }),
-      unix: socket,
-    });
-    if (!response.ok) {
-      throw new Error(`POST /seats failed: ${response.status} ${await response.text()}`);
+  /**
+   * Writes a team spec (one guidance file shared by every seat) to the temp folder and runs `rig up` on it. The
+   * seats are `name@team`, tracked for cleanup. Returns the exit code and output; `rig up` exits non-zero when a
+   * seat comes up blocked, which is not an error here.
+   */
+  const up = async (
+    team: string,
+    teamSeats: ReadonlyArray<{ readonly name: string; readonly cwd: string }>,
+  ): Promise<{ code: number; out: string }> => {
+    const guidance = join(tempDir, 'guidance.md');
+    writeFileSync(guidance, 'You are a test seat. Follow the instructions in messages you receive.\n');
+    const lines = [`team: ${team}`, 'seats:'];
+    for (const seat of teamSeats) {
+      lines.push(
+        `  - name: ${seat.name}`,
+        `    cwd: ${JSON.stringify(seat.cwd)}`,
+        `    guidance: ${JSON.stringify(guidance)}`,
+      );
+      seats.add(hcName(`${seat.name}@${team}`));
     }
-    const reply: unknown = await response.json();
-    const state = stateOf(reply, false);
-    if (state === undefined) {
-      throw new Error(`unexpected POST /seats reply: ${JSON.stringify(reply)}`);
-    }
-    return { seat, state };
+    const spec = join(tempDir, `team-${team}.yaml`);
+    writeFileSync(spec, `${lines.join('\n')}\n`);
+    const proc = Bun.spawn([rigBinary, 'up', spec], { cwd: root, env, stdout: 'pipe', stderr: 'pipe' });
+    const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    return { code: await proc.exited, out: `${out.trim()} ${err.trim()}`.trim() };
   };
 
   /** Waits until hc reports the seat waiting for input; fails at once if it is blocked. */
@@ -208,10 +218,10 @@ export const makeHarness = (options: {
     until,
     seatStatus,
     readPane,
-    startSeat,
+    up,
     waitReady,
     check,
-    /** Registers a seat address started outside `startSeat` (for example by `rig up`) so cleanup kills it. */
+    /** Registers a seat address started outside `up` (as its hc name, `hcName(address)`) so cleanup kills it. */
     trackSeat: (seat: string) => seats.add(seat),
     /** Registers an extra cleanup step, run after the seats and servers stop. */
     onCleanup: (step: () => void) => cleanups.push(step),

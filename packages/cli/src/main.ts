@@ -1,5 +1,6 @@
 import { attach, attachUsage } from './attach.ts';
 import { daemon, daemonUsage } from './daemon.ts';
+import { inbox, inboxUsage } from './inbox.ts';
 import { send, sendUsage } from './send.ts';
 import { downUsage, psUsage, runDown, runPs, runUp, upUsage } from './team.ts';
 
@@ -7,6 +8,9 @@ const main = async (argv: ReadonlyArray<string>, env: Readonly<Record<string, st
   const [command, ...rest] = argv;
   if (command === 'send') {
     return send(rest, env);
+  }
+  if (command === 'inbox') {
+    return inbox(rest, env);
   }
   if (command === 'daemon') {
     return daemon(rest, env);
@@ -24,7 +28,7 @@ const main = async (argv: ReadonlyArray<string>, env: Readonly<Record<string, st
     return attach(rest, env);
   }
   process.stderr.write(
-    [sendUsage, upUsage, downUsage, psUsage, attachUsage, daemonUsage].map((line) => `${line}\n`).join(''),
+    [sendUsage, inboxUsage, upUsage, downUsage, psUsage, attachUsage, daemonUsage].map((line) => `${line}\n`).join(''),
   );
   return 2;
 };

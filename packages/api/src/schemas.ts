@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { Effect, Schema, SchemaGetter } from 'effect';
-import { Account, TeamSpec } from '@rigs/core';
+import { TeamSpec } from '@rigs/core';
 
 /** Fields every Claude Code hook input carries. Unknown extra fields are ignored when decoding. */
 const hookBase = {
@@ -126,20 +126,6 @@ export const SendResponse = Schema.Struct({
 });
 export type SendResponse = typeof SendResponse.Type;
 
-export const StartSeatRequest = Schema.Struct({
-  seat: Schema.String,
-  cwd: Schema.String,
-  team: Schema.optional(Schema.String),
-  account: Schema.optional(Account),
-});
-export type StartSeatRequest = typeof StartSeatRequest.Type;
-
-export const StartSeatResponse = Schema.Struct({
-  seat: Schema.String,
-  state: Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']),
-});
-export type StartSeatResponse = typeof StartSeatResponse.Type;
-
 /** `POST /teams/up` takes the decoded team spec, with paths already resolved. */
 export const UpRequest = TeamSpec;
 export type UpRequest = typeof UpRequest.Type;
@@ -167,6 +153,29 @@ export const DownResponse = Schema.Struct({
 });
 export type DownResponse = typeof DownResponse.Type;
 
+const MessageStateSchema = Schema.Literals(['queued', 'delivered', 'claimed', 'done']);
+
+/** `GET /inbox`: the seat's delivered and claimed mail, oldest first. Queued mail is marked delivered by the call. */
+export const InboxListResponse = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      id: Schema.Number,
+      sender: Schema.String,
+      body: Schema.String,
+      state: MessageStateSchema,
+    }),
+  ),
+});
+export type InboxListResponse = typeof InboxListResponse.Type;
+
+/** Body of `POST /inbox/claim` and `POST /inbox/done`: one of the seat's messages. */
+export const InboxMessageRequest = Schema.Struct({ seat: Schema.String, id: Schema.Number });
+export type InboxMessageRequest = typeof InboxMessageRequest.Type;
+
+/** The message after `claim` or `done`. */
+export const InboxMessageResponse = Schema.Struct({ id: Schema.Number, state: MessageStateSchema });
+export type InboxMessageResponse = typeof InboxMessageResponse.Type;
+
 const SeatStateSchema = Schema.Literals(['busy', 'idle', 'waking', 'blocked', 'dead']);
 
 /** `GET /seats`: every seat, grouped by team. Seats with no team are in the group whose `team` is null. */
@@ -191,6 +200,17 @@ export const PsResponse = Schema.Struct({
 });
 export type PsResponse = typeof PsResponse.Type;
 
+/** A seat's stored guidance; null when the seat has none. */
+export const SeatGuidanceResponse = Schema.Struct({ seat: Schema.String, guidance: Schema.NullOr(Schema.String) });
+export type SeatGuidanceResponse = typeof SeatGuidanceResponse.Type;
+
+/** The seat is not registered. */
+export class SeatNotFound extends Schema.TaggedError<SeatNotFound>()(
+  'SeatNotFound',
+  { seat: Schema.String },
+  { httpApiStatus: 404 },
+) {}
+
 /** `up` found seats of the team that are registered and not dead. Nothing was started. */
 export class TeamRunning extends Schema.TaggedError<TeamRunning>()(
   'TeamRunning',
@@ -203,6 +223,20 @@ export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLaunche
   'AccountNeedsLauncher',
   { seats: Schema.Array(Schema.String), message: Schema.String },
   { httpApiStatus: 400 },
+) {}
+
+/** The id is unknown, or the message belongs to another seat. */
+export class InboxMessageNotFound extends Schema.TaggedError<InboxMessageNotFound>()(
+  'InboxMessageNotFound',
+  { seat: Schema.String, id: Schema.Number },
+  { httpApiStatus: 404 },
+) {}
+
+/** The message is not in the state the move needs (`claim` needs delivered, `done` needs claimed). */
+export class InboxWrongState extends Schema.TaggedError<InboxWrongState>()(
+  'InboxWrongState',
+  { id: Schema.Number, state: MessageStateSchema, expected: MessageStateSchema },
+  { httpApiStatus: 409 },
 ) {}
 
 /**

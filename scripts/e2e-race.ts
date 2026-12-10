@@ -28,6 +28,7 @@ import { Database } from 'bun:sqlite';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { hcName } from '../packages/core/src/seat.ts';
 import { countOf, DOORBELL, log, makeHarness, sleep, stateOf } from './e2e-lib.ts';
 
 const roundsText = process.env['RIGS_E2E_ROUNDS'] ?? '10';
@@ -37,6 +38,10 @@ if (!/^[1-9]\d*$/.test(roundsText)) {
 const rounds = Number(roundsText);
 const h = makeHarness({ name: 'race' });
 const STOP_DELAY_S = 5;
+const TEAM = 'race';
+const A = `a@${TEAM}`;
+const B = `b@${TEAM}`;
+const STOPCHECK = `stopcheck@${TEAM}`;
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)}'`;
 const writeScript = (name: string, text: string): string => {
@@ -70,7 +75,7 @@ h.env['RIG_HOOK'] = writeScript(
 log=${shellQuote(hookLog)}
 start=$(date +%s%3N)
 input=$(cat)
-if [ "$1" = stop ] && [ "$RIGS_SEAT" = stopcheck ]; then
+if [ "$1" = stop ] && [ "$RIGS_SEAT" = stopcheck@race ]; then
   sleep ${STOP_DELAY_S}
   if [ ! -e ${shellQuote(stopMark)} ]; then
     : > ${shellQuote(stopMark)}
@@ -131,7 +136,7 @@ const daemonState = (seat: string): string | undefined =>
 const messageState = (body: string): string | undefined => messages().find((m) => m.body === body)?.state;
 
 /** Types a prompt into a seat the way a person would (hc's `send`: paste, then Enter). */
-const prompt = (seat: string, text: string) => h.run(['hc', 'send', seat, text]);
+const prompt = (seat: string, text: string) => h.run(['hc', 'send', hcName(seat), text]);
 const sendAsUser = (seat: string, body: string) => h.run([h.rigBinary, 'send', seat, body]);
 
 const isReady = (status: string | undefined) => status === 'idle' || status === 'done';
@@ -149,7 +154,7 @@ const quiet = async (seats: ReadonlyArray<string>): Promise<boolean> => {
 const randomInt = (max: number) => Math.floor(Math.random() * (max + 1));
 
 const raceCase = async () => {
-  const seats = ['a', 'b'] as const;
+  const seats = [A, B] as const;
   // Ids of messages found still queued after a round. A set, so a message stuck across rounds counts once.
   const lostIds = new Set<number>();
   let missing = 0;
@@ -158,7 +163,7 @@ const raceCase = async () => {
   for (let round = 1; round <= rounds; round += 1) {
     const expected: Array<string> = [`r${round}-e2e`];
     const prompts = seats.map((seat) => {
-      const other = seat === 'a' ? 'b' : 'a';
+      const other = seat === A ? B : A;
       const first = `r${round}-${seat}-1`;
       const second = `r${round}-${seat}-2`;
       expected.push(first, second);
@@ -173,7 +178,7 @@ const raceCase = async () => {
     await Promise.all(prompts);
     // One more message from outside, at a random moment of the round: mid-turn, at a turn end or after.
     await sleep(randomInt(20) * 1000);
-    await sendAsUser(seats[randomInt(1)] ?? 'a', `r${round}-e2e`);
+    await sendAsUser(seats[randomInt(1)] ?? A, `r${round}-e2e`);
 
     const outcome = await h
       .until(`round ${round} to settle`, 240_000, async () => {
@@ -208,7 +213,7 @@ const raceCase = async () => {
   }
   const lost = lostIds.size;
   const seconds = Math.round((Date.now() - startedAt) / 1000);
-  const delivered = hookCalls().filter((call) => (call.seat === 'a' || call.seat === 'b') && call.got === 'mail');
+  const delivered = hookCalls().filter((call) => (call.seat === A || call.seat === B) && call.got === 'mail');
   const byMode = (mode: string) => delivered.filter((call) => call.mode === mode).length;
   log(
     `race: ${settledRounds}/${rounds} rounds settled in ${seconds}s, ${messages().length} messages, ${lost} lost, ${missing} never sent; ` +
@@ -221,7 +226,7 @@ const raceCase = async () => {
 };
 
 const blockedCase = async () => {
-  const seat = 'a';
+  const seat = A;
   await h.waitReady(seat);
   await prompt(
     seat,
@@ -244,7 +249,7 @@ const blockedCase = async () => {
   h.check(messageState('blocked-msg') === 'queued', 'blocked: the message stays queued');
   h.check(countOf(await h.readPane(seat), DOORBELL) === before, 'blocked: no doorbell was typed');
 
-  await h.run(['hc', 'keys', seat, 'enter']);
+  await h.run(['hc', 'keys', hcName(seat), 'enter']);
   const state = await h
     .until('the blocked message to be delivered', 120_000, async () =>
       messageState('blocked-msg') === 'delivered' ? 'delivered' : undefined,
@@ -255,7 +260,7 @@ const blockedCase = async () => {
 };
 
 const escCase = async () => {
-  const seat = 'a';
+  const seat = A;
   await h.until('seat a to settle', 120_000, async () => ((await quiet([seat])) ? true : undefined));
   await prompt(seat, 'Run the Bash command `sleep 30`, then reply with the single word done.');
   await h.until('seat a to start sleep 30', 120_000, async () =>
@@ -265,7 +270,7 @@ const escCase = async () => {
   await sleep(1000);
   h.check(messageState('esc-msg') === 'queued', 'esc: the message waits while the seat is busy');
   const escAt = Date.now();
-  await h.run(['hc', 'keys', seat, 'esc']);
+  await h.run(['hc', 'keys', hcName(seat), 'esc']);
   const state = await h
     .until('the message to be delivered after Esc', 90_000, async () =>
       messageState('esc-msg') === 'delivered' ? 'delivered' : undefined,
@@ -291,7 +296,7 @@ interface StatusEvent {
 /** Follows hc's status events for a seat, stamping each with the time it was read. */
 const recordStatuses = (seat: string) => {
   const events: Array<StatusEvent> = [];
-  const proc = Bun.spawn(['hc', 'events', '--json', '--label', `rigs-seat=${seat}`], {
+  const proc = Bun.spawn(['hc', 'events', '--json', '--label', `rigs-seat=${hcName(seat)}`], {
     env: h.env,
     stdout: 'pipe',
     stderr: 'ignore',
@@ -324,7 +329,7 @@ const recordStatuses = (seat: string) => {
 };
 
 const doneAfterStopCase = async () => {
-  const seat = 'stopcheck';
+  const seat = STOPCHECK;
   await h.waitReady(seat);
   const recorder = recordStatuses(seat);
   await sleep(1000);
@@ -361,11 +366,12 @@ const doneAfterStopCase = async () => {
 };
 
 await h.main(async () => {
-  for (const seat of ['a', 'b', 'stopcheck']) {
-    const started = await h.startSeat(seat, h.trustedDir);
-    log(`seat ${seat} started in ${h.trustedDir}: ${started.state}`);
-  }
-  for (const seat of ['a', 'b', 'stopcheck']) {
+  const started = await h.up(
+    TEAM,
+    ['a', 'b', 'stopcheck'].map((name) => ({ name, cwd: h.trustedDir })),
+  );
+  log(`rig up in ${h.trustedDir}: exit ${started.code} ${started.out}`);
+  for (const seat of [A, B, STOPCHECK]) {
     await h.waitReady(seat);
   }
   log('seats are idle');

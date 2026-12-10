@@ -1,16 +1,12 @@
-import { RigsApi } from '@rigs/api/http';
 import { resolveSocketPath } from '@rigs/api/schemas';
 import { loadTeamSpec } from '@rigs/core';
-import { Effect, Layer } from 'effect';
-import { FetchHttpClient } from 'effect/http';
-import type { HttpClient } from 'effect/http';
-import { HttpApiClient } from 'effect/http-api';
+import { Effect } from 'effect';
 
-import { unixFetch } from './client.ts';
+import { makeClient, withDaemon } from './client.ts';
 
 export const upUsage = 'usage: rig up <spec>';
 export const downUsage = 'usage: rig down <team>';
-export const psUsage = 'usage: rig ps';
+export const psUsage = 'usage: rig ps [--seat <seat>]';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -20,14 +16,6 @@ interface Outcome {
   readonly err: string;
   readonly code: number;
 }
-
-const withDaemon = <A, E>(socket: string, effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
-  effect.pipe(
-    Effect.provide(FetchHttpClient.layer),
-    Effect.provide(Layer.succeed(FetchHttpClient.Fetch, unixFetch(socket))),
-  );
-
-const makeClient = HttpApiClient.make(RigsApi, { baseUrl: 'http://rigs' });
 
 const finish = async (command: string, socket: string, run: () => Promise<Outcome>) => {
   try {
@@ -134,8 +122,35 @@ const ps = (socket: string) =>
     }),
   );
 
-/** `rig ps`: resolves to the exit code. */
-export const runPs = async (_args: ReadonlyArray<string>, env: Env) => {
+const seatGuidance = (seat: string, socket: string) =>
+  withDaemon(
+    socket,
+    Effect.gen(function* () {
+      const client = yield* makeClient;
+      return yield* client.seats.get({ params: { seat } }).pipe(
+        Effect.map(({ guidance }) => {
+          const text = guidance ?? '';
+          const out = text === '' || text.endsWith('\n') ? text : `${text}\n`;
+          return { out, err: '', code: 0 } satisfies Outcome;
+        }),
+        Effect.catchTag('SeatNotFound', (e) =>
+          Effect.succeed({ out: '', err: `rig: unknown seat ${e.seat}\n`, code: 1 } satisfies Outcome),
+        ),
+      );
+    }),
+  );
+
+/** `rig ps [--seat <seat>]`: resolves to the exit code. */
+export const runPs = async (args: ReadonlyArray<string>, env: Env) => {
   const socket = resolveSocketPath(env);
+  const flag = args.indexOf('--seat');
+  if (flag !== -1) {
+    const seat = args[flag + 1];
+    if (seat === undefined) {
+      process.stderr.write(`${psUsage}\n`);
+      return 2;
+    }
+    return finish('ps', socket, () => Effect.runPromise(seatGuidance(seat, socket)));
+  }
   return finish('ps', socket, () => Effect.runPromise(ps(socket)));
 };

@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { describe, expect, it } from '@effect/vitest';
 import { Context, Effect, Fiber, Layer, Stream } from 'effect';
@@ -13,10 +17,14 @@ import type { SeatEvent } from '@rigs/core';
 import { SeatFollower } from './events.ts';
 import {
   DOORBELL_LINE,
+  claimMessage,
+  doneMessage,
   down,
   HandlersLive,
+  listInbox,
   postToolUse,
   ps,
+  seatGuidance,
   promptSubmit,
   sendMessage,
   sessionStart,
@@ -86,7 +94,13 @@ const makeFake = (
   const layer = SeatFollower.layer.pipe(
     Layer.provideMerge(Layer.succeed(TerminalHost, host)),
     Layer.provideMerge(
-      Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: launchEnv, settleTimeoutMillis: settleMillis }),
+      Layer.succeed(LaunchConfig, {
+        settingsFile: '/s.json',
+        socket: '/r.sock',
+        rigPath: '/bin/rig',
+        env: launchEnv,
+        settleTimeoutMillis: settleMillis,
+      }),
     ),
     Layer.provideMerge(Inbox.layer),
     Layer.provideMerge(InboxMigrations),
@@ -143,10 +157,21 @@ describe('handlers', () => {
   it.effect('reports a seat blocked at launch as blocked', () => {
     const fake = makeFake('blocked');
     return Effect.gen(function* () {
-      const result = yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      const result = yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' });
       expect(result).toEqual({ seat: 'a', state: 'blocked' });
       expect(fake.launched).toEqual(['a']);
-      expect(fake.argvs).toEqual([['env', 'RIGS_SEAT=a', '/bin/router', '--settings', '/s.json']]);
+      expect(fake.argvs).toEqual([
+        [
+          'env',
+          'RIGS_SEAT=a',
+          'RIGS_SOCKET=/r.sock',
+          '/bin/router',
+          '--settings',
+          '/s.json',
+          '--append-system-prompt',
+          '',
+        ],
+      ]);
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -167,7 +192,7 @@ describe('handlers', () => {
     );
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp' }));
+      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' }));
       yield* Effect.sleep('300 millis');
       expect(yield* inbox.seatState('a')).toBe('busy');
       expect(fiber.pollUnsafe()).toBeUndefined();
@@ -179,14 +204,20 @@ describe('handlers', () => {
   it.live('settles a seat from hc status when the first idle event was missed', () => {
     const fake = makeFake('idle', [], Stream.never, undefined, undefined, 10_000);
     return Effect.gen(function* () {
-      expect(yield* startSeat({ seat: 'a', cwd: '/tmp' })).toEqual({ seat: 'a', state: 'idle' });
+      expect(yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' })).toEqual({
+        seat: 'a',
+        state: 'idle',
+      });
     }).pipe(Effect.provide(fake.layer));
   });
 
   it.live('returns the current state when the seat does not settle in time', () => {
     const fake = makeFake(null, [], undefined, undefined, undefined, 300);
     return Effect.gen(function* () {
-      expect(yield* startSeat({ seat: 'a', cwd: '/tmp' })).toEqual({ seat: 'a', state: 'busy' });
+      expect(yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' })).toEqual({
+        seat: 'a',
+        state: 'busy',
+      });
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -207,7 +238,7 @@ describe('handlers', () => {
     );
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp' }));
+      const fiber = yield* Effect.forkChild(startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' }));
       yield* Effect.sleep('200 millis');
       yield* sendMessage({ from: 'b', to: 'a', body: 'early' });
       expect(fake.sent).toEqual([]);
@@ -225,7 +256,7 @@ describe('handlers', () => {
     const fake = makeFake(null);
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' });
       expect(yield* sql`SELECT cwd, runtime FROM seats WHERE name = 'a'`).toEqual([
         { cwd: '/tmp', runtime: 'claude-code' },
       ]);
@@ -236,7 +267,7 @@ describe('handlers', () => {
     const fake = makeFake(null);
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' });
       expect(yield* sql`SELECT seat, terminal, ended_at FROM sessions`).toEqual([
         { seat: 'a', terminal: 't7', ended_at: null },
       ]);
@@ -247,7 +278,7 @@ describe('handlers', () => {
     const fake = makeFake(null, [{ _tag: 'TurnStarted' }]);
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      yield* startSeat({ seat: 'a', cwd: '/tmp' });
+      yield* startSeat({ seat: 'a', cwd: '/tmp', team: 't', guidance: '' });
       for (let i = 0; i < 50 && (yield* inbox.seatState('a')) !== 'busy'; i += 1) {
         yield* Effect.yieldNow;
       }
@@ -255,7 +286,8 @@ describe('handlers', () => {
     }).pipe(Effect.provide(fake.layer));
   });
 
-  it.live('keeps following events after the seats.start request has finished', () => {
+  it.live('keeps following events after the teams.up request has finished', () => {
+    writeFileSync(join(tmpdir(), 'rigs-http-guidance.md'), 'role');
     const fake = makeFake(
       null,
       [],
@@ -269,22 +301,31 @@ describe('handlers', () => {
       const services = Context.make(Inbox, inbox).pipe(
         Context.add(TerminalHost, host),
         Context.add(SeatFollower, follower),
-        Context.add(LaunchConfig, { settingsFile: '/s.json', env: {}, settleTimeoutMillis: 0 }),
+        Context.add(LaunchConfig, {
+          settingsFile: '/s.json',
+          socket: '/r.sock',
+          rigPath: '/bin/rig',
+          env: {},
+          settleTimeoutMillis: 0,
+        }),
       );
       const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
       const response = yield* Effect.promise(() =>
         web.handler(
-          new Request('http://localhost/seats', {
+          new Request('http://localhost/teams/up', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ seat: 'a', cwd: '/tmp' }),
+            body: JSON.stringify({
+              team: 't',
+              seats: [{ name: 'a', cwd: '/tmp', guidance: join(tmpdir(), 'rigs-http-guidance.md') }],
+            }),
           }),
           services,
         ),
       );
       expect(response.status).toBe(200);
       yield* Effect.sleep('400 millis');
-      expect(yield* inbox.seatState('a')).toBe('busy');
+      expect(yield* inbox.seatState('a@t')).toBe('busy');
       yield* Effect.promise(() => web.dispose());
     }).pipe(Effect.provide(fake.layer));
   });
@@ -401,7 +442,7 @@ describe('sessionStart', () => {
 
 describe('hookSettings', () => {
   it('runs rig-hook for UserPromptSubmit with the socket', () => {
-    const settings = hookSettings({ hookBinary: 'rig-hook', socket: '/run/rigs.sock' });
+    const settings = hookSettings({ hookBinary: 'rig-hook', rigPath: '/bin/rig', socket: '/run/rigs.sock' });
     expect(settings.hooks.UserPromptSubmit[0]?.hooks[0]?.command).toBe(
       "RIGS_SOCKET='/run/rigs.sock' 'rig-hook' prompt-submit",
     );
@@ -412,12 +453,15 @@ describe('hookSettings', () => {
 });
 
 describe('up', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rigs-up-'));
+  writeFileSync(join(dir, 'a.md'), 'Role of a.');
+  writeFileSync(join(dir, 'b.md'), 'Role of b.');
   const spec = {
     team: 't',
     account: 'work' as const,
     seats: [
-      { name: 'a', cwd: '/wa', guidance: '/ga' },
-      { name: 'b', cwd: '/wb', guidance: '/gb', account: 'personal' as const },
+      { name: 'a', cwd: '/wa', guidance: join(dir, 'a.md') },
+      { name: 'b', cwd: '/wb', guidance: join(dir, 'b.md'), account: 'personal' as const },
     ],
   };
 
@@ -444,9 +488,36 @@ describe('up', () => {
         ],
       });
       expect(fake.launched).toEqual(['a@t', 'b@t']);
-      expect(fake.argvs).toEqual([
-        ['env', 'RIGS_SEAT=a@t', '/bin/router', '--work', '--settings', '/s.json'],
-        ['env', 'RIGS_SEAT=b@t', '/bin/router', '--personal', '--settings', '/s.json'],
+      expect(fake.argvs.map((argv) => argv.slice(0, -1))).toEqual([
+        [
+          'env',
+          'RIGS_SEAT=a@t',
+          'RIGS_SOCKET=/r.sock',
+          '/bin/router',
+          '--work',
+          '--settings',
+          '/s.json',
+          '--append-system-prompt',
+        ],
+        [
+          'env',
+          'RIGS_SEAT=b@t',
+          'RIGS_SOCKET=/r.sock',
+          '/bin/router',
+          '--personal',
+          '--settings',
+          '/s.json',
+          '--append-system-prompt',
+        ],
+      ]);
+      const promptA = fake.argvs[0]?.at(-1) ?? '';
+      expect(promptA).toContain('a@t');
+      expect(promptA).toContain('b@t');
+      expect(promptA).toContain('/bin/rig send');
+      expect(promptA.endsWith('Role of a.')).toBe(true);
+      expect((yield* (yield* Inbox).seatsOfTeam('t')).map((row) => row.guidance)).toEqual([
+        promptA,
+        fake.argvs[1]?.at(-1),
       ]);
       const rows = yield* (yield* Inbox).seatsOfTeam('t');
       expect(rows.map((row) => [row.name, row.account])).toEqual([
@@ -537,6 +608,56 @@ describe('down and ps', () => {
           seats: [{ seat: 'solo', state: 'busy', inbox: { queued: 0, delivered: 0, claimed: 0, done: 0 } }],
         },
       ]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('returns the stored guidance and fails for an unknown seat', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a@t', { ...seatIn('t'), guidance: 'be kind' });
+      yield* inbox.registerSeat('solo', seatIn(undefined));
+      expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind' });
+      expect(yield* seatGuidance('solo')).toEqual({ seat: 'solo', guidance: null });
+      expect(yield* Effect.flip(seatGuidance('nope'))).toMatchObject({ _tag: 'SeatNotFound', seat: 'nope' });
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('puts the message id in delivered mail', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      yield* registerIdle('a');
+      const sent = yield* sendMessage({ from: 'b@t', to: 'a', body: 'hello' });
+      const reply = yield* promptSubmit('a');
+      expect(reply.hookSpecificOutput?.additionalContext).toBe(`[rig] Message ${sent.id} from b@t:\nhello`);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('lists, claims and finishes a message', () => {
+    const fake = makeFake('working');
+    return Effect.gen(function* () {
+      yield* registerIdle('a');
+      const sent = yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      const id = Number(sent.id);
+      expect(yield* listInbox('a')).toEqual({ messages: [{ id, sender: 'b', body: 'hi', state: 'delivered' }] });
+      expect(yield* claimMessage({ seat: 'a', id })).toEqual({ id, state: 'claimed' });
+      expect((yield* listInbox('a')).messages[0]?.state).toBe('claimed');
+      expect(yield* doneMessage({ seat: 'a', id })).toEqual({ id, state: 'done' });
+      expect((yield* listInbox('a')).messages).toEqual([]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('maps core errors to API errors', () => {
+    const fake = makeFake('working');
+    return Effect.gen(function* () {
+      yield* registerIdle('a');
+      const sent = yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      const id = Number(sent.id);
+      yield* listInbox('a');
+      const unknown = yield* Effect.flip(claimMessage({ seat: 'a', id: 999 }));
+      expect(unknown._tag).toBe('InboxMessageNotFound');
+      const early = yield* Effect.flip(doneMessage({ seat: 'a', id }));
+      expect(early).toMatchObject({ _tag: 'InboxWrongState', state: 'delivered', expected: 'claimed' });
     }).pipe(Effect.provide(fake.layer));
   });
 });

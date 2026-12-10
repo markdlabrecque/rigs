@@ -1,22 +1,19 @@
-import { RigsApi } from '@rigs/api/http';
 import { resolveSocketPath } from '@rigs/api/schemas';
-import { Effect, Layer } from 'effect';
-import { FetchHttpClient } from 'effect/http';
-import { HttpApiClient } from 'effect/http-api';
+import { Effect } from 'effect';
 
-import { unixFetch } from './client.ts';
+import { makeClient, withDaemon } from './client.ts';
 
 export const sendUsage = 'usage: rig send <seat> <text>';
 
 /** Sends `text` to `seat` through the daemon on `socket`, resolving to the printed line. */
 const sendMessage = (socket: string, from: string, to: string, body: string) =>
-  Effect.gen(function* () {
-    const client = yield* HttpApiClient.make(RigsApi, { baseUrl: 'http://rigs' });
-    const sent = yield* client.messages.send({ payload: { from, to, body } });
-    return `${sent.id} ${sent.state}`;
-  }).pipe(
-    Effect.provide(FetchHttpClient.layer),
-    Effect.provide(Layer.succeed(FetchHttpClient.Fetch, unixFetch(socket))),
+  withDaemon(
+    socket,
+    Effect.gen(function* () {
+      const client = yield* makeClient;
+      const sent = yield* client.messages.send({ payload: { from, to, body } });
+      return `${sent.id} ${sent.state}`;
+    }),
   );
 
 /** `rig send <seat> <text...>`: resolves to the exit code. */
