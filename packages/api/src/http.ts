@@ -5,7 +5,6 @@ import {
   SendRequest,
   SendResponse,
   AccountNeedsLauncher,
-  TeamRunning,
   DownRequest,
   DownResponse,
   InboxListResponse,
@@ -82,7 +81,7 @@ export const TeamsGroup = HttpApiGroup.make('teams').add(
   HttpApiEndpoint.post('up', '/teams/up', {
     payload: UpRequest,
     success: UpResponse,
-    error: [TeamRunning, AccountNeedsLauncher],
+    error: AccountNeedsLauncher,
   }),
   HttpApiEndpoint.post('down', '/teams/down', { payload: DownRequest, success: DownResponse }),
 );
