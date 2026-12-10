@@ -1,4 +1,4 @@
-import { resolveSocketPath } from '@rigs/api/schemas';
+import { resolveSocketPath, USER_SENDER } from '@rigs/api/schemas';
 import { Effect } from 'effect';
 
 import { makeClient, withDaemon } from '@rigs/api/client';
@@ -24,7 +24,7 @@ export const send = async (args: ReadonlyArray<string>, env: Readonly<Record<str
     return 2;
   }
   const socket = resolveSocketPath(env);
-  const from = env['RIGS_SEAT'] ?? 'user';
+  const from = env['RIGS_SEAT'] ?? USER_SENDER;
   try {
     process.stdout.write(`${await Effect.runPromise(sendMessage(socket, from, seat, words.join(' ')))}\n`);
     return 0;
