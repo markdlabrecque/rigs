@@ -157,6 +157,22 @@ export type DownResponse = typeof DownResponse.Type;
 
 const MessageStateSchema = Schema.Literals(['queued', 'delivered', 'claimed', 'done']);
 
+/** `GET /teams/:team/messages`: every message to or from the team's seats, oldest first. */
+export const TeamMessagesResponse = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      id: Schema.Number,
+      sender: Schema.String,
+      recipient: Schema.String,
+      body: Schema.String,
+      state: MessageStateSchema,
+      created_at: Schema.Number,
+      delivered_at: Schema.NullOr(Schema.Number),
+    }),
+  ),
+});
+export type TeamMessagesResponse = typeof TeamMessagesResponse.Type;
+
 /** `GET /inbox`: the seat's delivered and claimed mail, oldest first. Queued mail is marked delivered by the call. */
 export const InboxListResponse = Schema.Struct({
   messages: Schema.Array(
