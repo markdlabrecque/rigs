@@ -53,6 +53,8 @@ const start = async (env: Env) => {
   }
   mkdirSync(stateDir, { recursive: true });
   const socket = resolveSocketPath(env);
+  // A socket left by a crashed daemon would pass the wait below at once.
+  rmSync(socket, { force: true });
   const log = openSync(join(stateDir, 'daemon.log'), 'a');
   const binary = env['RIGS_DAEMON'] ?? 'rigs-daemon';
   let child: ReturnType<typeof Bun.spawn>;
@@ -65,7 +67,13 @@ const start = async (env: Env) => {
   }
   child.unref();
   writeFileSync(pidFile, `${child.pid}\n`);
-  if (!(await waitFor(() => existsSync(socket), START_TIMEOUT_MS))) {
+  const ready = await waitFor(() => existsSync(socket) || child.exitCode !== null, START_TIMEOUT_MS);
+  if (child.exitCode !== null) {
+    rmSync(pidFile, { force: true });
+    process.stderr.write(`rig: daemon exited with code ${child.exitCode}; see ${join(stateDir, 'daemon.log')}\n`);
+    return 1;
+  }
+  if (!ready) {
     process.stderr.write(`rig: daemon did not open ${socket} in time; see ${join(stateDir, 'daemon.log')}\n`);
     return 1;
   }

@@ -103,6 +103,19 @@ describe('rig daemon', () => {
     expect(readFileSync(join(dir, 'state', 'daemon.log'), 'utf8')).toMatch(/stand-in up/);
   });
 
+  it('start fails fast and leaves no pid file when the daemon exits, even with a leftover socket file', async () => {
+    const failing = join(dir, 'failing-daemon.ts');
+    writeFileSync(failing, "#!/usr/bin/env bun\nconsole.log('boom');\nprocess.exit(3);\n");
+    chmodSync(failing, 0o755);
+    writeFileSync(env['RIGS_SOCKET'] ?? '', '');
+    const began = Date.now();
+    const result = await runRig(['daemon', 'start'], { ...env, RIGS_DAEMON: failing });
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toMatch(/exited with code 3/);
+    expect(Date.now() - began).toBeLessThan(8000);
+    expect(existsSync(join(dir, 'state', 'daemon.pid'))).toBe(false);
+  });
+
   it('stop without a pid file says the daemon is not running', async () => {
     const result = await runRig(['daemon', 'stop'], env);
     expect(result.code).not.toBe(0);
