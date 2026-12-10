@@ -443,8 +443,8 @@ plan; slice B depends on slice A.
   types are skipped. Rigs never writes to the file. The format isn't a public contract, so pin the tested Claude
   Code version, as for hooks. Tested with Claude Code 2.1.341.
 - **Updates** come from polling every second or two, not live streaming.
-- **Frontend stack:** open. Keep it minimal and inside the existing guardrails (`tsrs` strict, oxlint, oxfmt,
-  Vitest under Bun).
+- **Frontend stack:** React with TSX, bundled by Bun through the Bun.serve HTML import; no router, state library,
+  component kit or CSS framework.
 
 1. **See the team.** `rig ui` serves the page on localhost and relays to the daemon. The page shows the team's
    seats and their state, one seat's conversation from its transcript, and the team's message log, from one new
@@ -542,7 +542,7 @@ and failure cases, not code to copy.
   conversation is read from Claude Code's transcript file (path stored from `SessionStart`), never written. Typed
   text reaches a seat as inbox mail. Cut: logins, multi-user, remote access beyond `tailscale serve`, starting
   teams or editing specs from the page, live streaming (poll instead), replacing the terminal. A desktop app is
-  a later phase. The frontend stack is open.
+  a later phase. The frontend stack is React with TSX, bundled by Bun through the Bun.serve HTML import; no router, state library, component kit or CSS framework.
 - Accounts: launch Claude through a configurable launcher that picks the account from the working folder, so a
   seat's account follows its folder by the same rules as everywhere else.
   A team spec may pin an account (`account: work` or `personal`, passed as `--work` or `--personal`), with an
