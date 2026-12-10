@@ -113,12 +113,9 @@ await h.main(async () => {
 
   const logged = await h.until(`the message to ${seatB} in the team log`, 180_000, async () => {
     const body = await getJson(base, `/api/teams/${team}/messages`, MessagesResponse);
-    return body.messages.find((m) => m.body.includes(marker));
+    return body.messages.find((m) => m.sender === seatA && m.recipient === seatB && m.body.includes(marker));
   });
-  h.check(
-    logged.sender === seatA && logged.recipient === seatB,
-    `the team log lists the message from ${seatA} to ${seatB}`,
-  );
+  h.check(logged !== undefined, `the team log lists the message from ${seatA} to ${seatB}`);
 
   const conversationPath = `/api/seats/${encodeURIComponent(seatB)}/conversation`;
   const hasReply = (body: ConversationResponse) =>
