@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     "./schemas": "./src/schemas.ts",
-    "./http": "./src/http.ts"
+    "./http": "./src/http.ts",
+    "./client": "./src/client.ts"
   },
   "scripts": {
     "typecheck": "tsrs --noEmit -p tsconfig.json",
