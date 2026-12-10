@@ -18,6 +18,18 @@ export type SeatEvent = typeof SeatEvent.Type;
 
 export class SeatNotFound extends Data.TaggedError('SeatNotFound')<{ readonly seat: string }> {}
 
+/** The id is unknown, or the message belongs to another seat (the two are not told apart). */
+export class MessageNotFound extends Data.TaggedError('MessageNotFound')<{
+  readonly seat: string;
+  readonly id: number;
+}> {}
+
+export class WrongMessageState extends Data.TaggedError('WrongMessageState')<{
+  readonly id: number;
+  readonly state: MessageState;
+  readonly expected: MessageState;
+}> {}
+
 const nextState = (event: SeatEvent): SeatState => {
   switch (event._tag) {
     case 'TurnStarted':
@@ -82,6 +94,23 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       execute: (seat) => sql`
         SELECT id, seat, sender, body, state, created_at, delivered_at
         FROM messages WHERE seat = ${seat} AND state = 'queued' ORDER BY id
+      `,
+    });
+
+    const openMailFor = SqlSchema.findAll({
+      Request: Schema.String,
+      Result: MessageRow,
+      execute: (seat) => sql`
+        SELECT id, seat, sender, body, state, created_at, delivered_at
+        FROM messages WHERE seat = ${seat} AND state IN ('delivered', 'claimed') ORDER BY id
+      `,
+    });
+    const findMessage = SqlSchema.findOneOption({
+      Request: Schema.Struct({ seat: Schema.String, id: Schema.Number }),
+      Result: MessageRow,
+      execute: (m) => sql`
+        SELECT id, seat, sender, body, state, created_at, delivered_at
+        FROM messages WHERE id = ${m.id} AND seat = ${m.seat}
       `,
     });
 
@@ -264,6 +293,41 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       }).pipe(sql.withTransaction);
     });
 
+    /** Marks the seat's queued mail delivered and returns its delivered and claimed mail (not done), oldest first. */
+    const listMail = Effect.fn('Inbox.listMail')(function* (seat: string) {
+      const now = yield* Clock.currentTimeMillis;
+      return yield* Effect.gen(function* () {
+        yield* sql`
+          UPDATE messages SET state = 'delivered', delivered_at = ${now}
+          WHERE seat = ${seat} AND state = 'queued'
+        `;
+        return yield* openMailFor(seat);
+      }).pipe(sql.withTransaction);
+    });
+
+    const transition = (seat: string, id: number, from: MessageState, to: MessageState) =>
+      Effect.gen(function* () {
+        const row = yield* findMessage({ seat, id });
+        if (row._tag === 'None') {
+          return yield* new MessageNotFound({ seat, id });
+        }
+        if (row.value.state !== from) {
+          return yield* new WrongMessageState({ id, state: row.value.state, expected: from });
+        }
+        yield* sql`UPDATE messages SET state = ${to} WHERE id = ${id} AND seat = ${seat}`;
+        return { ...row.value, state: to };
+      }).pipe(sql.withTransaction);
+
+    /** Moves one of the seat's delivered messages to claimed. */
+    const claim = Effect.fn('Inbox.claim')(function* (seat: string, id: number) {
+      return yield* transition(seat, id, 'delivered', 'claimed');
+    });
+
+    /** Moves one of the seat's claimed messages to done. */
+    const done = Effect.fn('Inbox.done')(function* (seat: string, id: number) {
+      return yield* transition(seat, id, 'claimed', 'done');
+    });
+
     /** The seat's current state, if it is registered. */
     const seatState = Effect.fn('Inbox.seatState')(function* (seat: string) {
       const row = yield* findSeat(seat);
@@ -320,6 +384,9 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       wakingTimedOut,
       takeMail,
       promptSubmitted,
+      listMail,
+      claim,
+      done,
       seatState,
     };
   }),
