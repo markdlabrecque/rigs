@@ -97,6 +97,42 @@ describe('claudeCodeArgv', () => {
     expect(argv).not.toContain('--personal');
   });
 
+  it('adds --resume <id> after the account flag when a session id is given', () => {
+    expect(
+      claudeCodeArgv({
+        seat: 'dev',
+        settingsFile: '/s.json',
+        socket: '/run/r.sock',
+        guidance: 'G',
+        env,
+        account: 'work',
+        sessionId: 'abc',
+      }),
+    ).toEqual([
+      'env',
+      '-u',
+      'CLAUDECODE',
+      '-u',
+      'CLAUDE_CONFIG_DIR',
+      'RIGS_SEAT=dev',
+      'RIGS_SOCKET=/run/r.sock',
+      '/bin/router',
+      '--work',
+      '--resume',
+      'abc',
+      '--settings',
+      '/s.json',
+      '--append-system-prompt',
+      'G',
+    ]);
+  });
+
+  it('adds no --resume without a session id', () => {
+    expect(claudeCodeArgv({ seat: 'a', settingsFile: 's', socket: '/k', guidance: 'G', env: {} })).not.toContain(
+      '--resume',
+    );
+  });
+
   it('passes the guidance with --append-system-prompt', () => {
     const argv = claudeCodeArgv({
       seat: 'dev@t',

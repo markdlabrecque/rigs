@@ -8,7 +8,7 @@ import { SqlClient } from 'effect/sql';
 import { Inbox, InboxMigrations } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
-import { SeatFollower } from './events.ts';
+import { DOORBELL_LINE, SeatFollower } from './events.ts';
 import { sessionStart, startSeat } from './handlers.ts';
 import { HostError, TerminalHost } from './host/index.ts';
 import type { SeatStatus } from './host/index.ts';
@@ -17,10 +17,15 @@ import { LaunchConfig } from './runtime/claude-code.ts';
 type Fate = 'live' | 'finished' | 'gone';
 
 /** A host whose terminals can be changed between daemon builds. `later` feeds events after a restart. */
-const makeHost = (fates: Map<string, Fate>, later: Map<string, Stream.Stream<SeatEvent>>) =>
+const makeHost = (
+  fates: Map<string, Fate>,
+  later: Map<string, Stream.Stream<SeatEvent>>,
+  hcStatus: { value: string } = { value: 'working' },
+  sent: Array<string> = [],
+) =>
   TerminalHost.of({
     launch: () => Effect.succeed({ terminal: 't1' }),
-    send: () => Effect.void,
+    send: (_seat, text) => Effect.sync(() => void sent.push(text)),
     status: (seat): Effect.Effect<SeatStatus, HostError> => {
       const fate = fates.get(seat);
       if (fate === undefined || fate === 'gone') {
@@ -29,7 +34,7 @@ const makeHost = (fates: Map<string, Fate>, later: Map<string, Stream.Stream<Sea
       return Effect.succeed({
         live: fate === 'live',
         turn: 1,
-        status: 'working',
+        status: hcStatus.value,
         pid: 1,
         exitCode: fate === 'finished' ? 3 : null,
       });
@@ -137,6 +142,78 @@ describe('restart', () => {
           expect(seats[0]?.state).toBe('dead');
           expect(sessions[0]).toMatchObject({ claude_session_id: 'claude-1', exit_code: null });
           expect(sessions[0]?.ended_at).not.toBeNull();
+        }),
+      ),
+    ),
+  );
+});
+
+/** Restarts a daemon whose seat `a` is busy with mail queued (or not), while hc reports `hc`. */
+const reconcileBusy = (hc: string, withMail: boolean) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rigs-restart-'));
+  const file = join(dir, 'rigs.db');
+  const hcStatus = { value: 'working' };
+  const sent: Array<string> = [];
+  const host = makeHost(new Map<string, Fate>([['a', 'live']]), new Map(), hcStatus, sent);
+  return Effect.gen(function* () {
+    yield* Effect.gen(function* () {
+      yield* startSeat({ seat: 'a', cwd: '/w', team: 't', guidance: '' });
+      if (withMail) {
+        const inbox = yield* Inbox;
+        yield* inbox.send('a', 'b', 'hello');
+      }
+    }).pipe(Effect.provide(Layer.fresh(daemonLayer(file, host))));
+    hcStatus.value = hc;
+    return yield* Effect.gen(function* () {
+      const follower = yield* SeatFollower;
+      yield* follower.reconcile;
+      yield* Effect.sleep('50 millis');
+      const { seats } = yield* snapshot;
+      return { state: seats[0]?.state, sent };
+    }).pipe(Effect.provide(Layer.fresh(daemonLayer(file, host))));
+  }).pipe(Effect.ensuring(Effect.sync(() => rmSync(dir, { recursive: true, force: true }))));
+};
+
+describe('reconcile of a seat still busy', () => {
+  it.live('rings the doorbell when hc is idle and mail is queued', () =>
+    reconcileBusy('idle', true).pipe(
+      Effect.tap(({ state, sent }) =>
+        Effect.sync(() => {
+          expect(state).toBe('waking');
+          expect(sent).toEqual([DOORBELL_LINE]);
+        }),
+      ),
+    ),
+  );
+
+  it.live('makes the seat idle when hc is done and no mail is queued', () =>
+    reconcileBusy('done', false).pipe(
+      Effect.tap(({ state, sent }) =>
+        Effect.sync(() => {
+          expect(state).toBe('idle');
+          expect(sent).toEqual([]);
+        }),
+      ),
+    ),
+  );
+
+  it.live('blocks the seat when hc is blocked', () =>
+    reconcileBusy('blocked', true).pipe(
+      Effect.tap(({ state, sent }) =>
+        Effect.sync(() => {
+          expect(state).toBe('blocked');
+          expect(sent).toEqual([]);
+        }),
+      ),
+    ),
+  );
+
+  it.live('leaves the seat busy when hc is working', () =>
+    reconcileBusy('working', true).pipe(
+      Effect.tap(({ state, sent }) =>
+        Effect.sync(() => {
+          expect(state).toBe('busy');
+          expect(sent).toEqual([]);
         }),
       ),
     ),

@@ -129,6 +129,20 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       `,
     });
 
+    const latestSession = SqlSchema.findOneOption({
+      Request: Schema.String,
+      Result: Schema.Struct({ stopped: Schema.NullOr(Schema.Number) }),
+      execute: (seat) => sql`SELECT stopped FROM sessions WHERE seat = ${seat} ORDER BY id DESC LIMIT 1`,
+    });
+    const latestSessionWithId = SqlSchema.findOneOption({
+      Request: Schema.String,
+      Result: Schema.Struct({ claude_session_id: Schema.String }),
+      execute: (seat) => sql`
+        SELECT claude_session_id FROM sessions
+        WHERE seat = ${seat} AND claude_session_id IS NOT NULL ORDER BY id DESC LIMIT 1
+      `,
+    });
+
     const setState = (name: string, state: SeatState, now: number) =>
       sql`UPDATE seats SET state = ${state}, updated_at = ${now} WHERE name = ${name}`;
 
@@ -375,12 +389,26 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
         if (row._tag === 'None') {
           return yield* new SeatNotFound({ seat });
         }
-        yield* sql`UPDATE sessions SET ended_at = ${now} WHERE seat = ${seat} AND ended_at IS NULL`;
+        yield* sql`UPDATE sessions SET ended_at = ${now}, stopped = 1 WHERE seat = ${seat} AND ended_at IS NULL`;
         yield* setState(seat, 'dead', now);
       }).pipe(sql.withTransaction);
     });
 
+    /**
+     * The Claude session id to resume for a seat: undefined when its latest session was stopped by `down`,
+     * else the id of the most recent session that recorded one (undefined when none did or the seat is unknown).
+     */
+    const resumeSessionId = Effect.fn('Inbox.resumeSessionId')(function* (seat: string) {
+      const latest = yield* latestSession(seat);
+      if (latest._tag === 'None' || latest.value.stopped === 1) {
+        return undefined;
+      }
+      const withId = yield* latestSessionWithId(seat);
+      return withId._tag === 'None' ? undefined : withId.value.claude_session_id;
+    });
+
     return {
+      resumeSessionId,
       seatsOfTeam,
       messageCounts,
       endSessions,

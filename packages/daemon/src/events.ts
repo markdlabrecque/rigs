@@ -88,8 +88,23 @@ const makeFollower = (wakingTimeout: Duration.Input) =>
       });
 
     /**
+     * Asks hc for the seat's status and applies it: `blocked` is `Blocked`, `idle` or `done` is `TurnEnded`, anything
+     * else changes nothing. The follower's subscription may not be live yet, so a turn end can be missed.
+     */
+    const sync = (seat: string) =>
+      Effect.gen(function* () {
+        const status = yield* host.status(seat);
+        if (status.status === 'blocked') {
+          yield* apply(seat, { _tag: 'Blocked' });
+        } else if (status.status === 'idle' || status.status === 'done') {
+          yield* apply(seat, { _tag: 'TurnEnded' });
+        }
+      });
+
+    /**
      * Checks every seat that is not dead against the host. A seat whose terminal is gone or no longer live is
-     * finished, with the host's exit code if it gave one. A live seat keeps its state and is followed again. Any
+     * finished, with the host's exit code if it gave one. A live seat is followed again, and one still busy is synced with
+     * the host, since its turn may have ended while the daemon was down. Any
      * other host error is logged and the seat is left as it is.
      */
     const reconcile = Effect.gen(function* () {
@@ -99,7 +114,9 @@ const makeFollower = (wakingTimeout: Duration.Input) =>
         (row) =>
           host.status(row.name).pipe(
             Effect.flatMap((status) =>
-              status.live ? follow(row.name) : apply(row.name, { _tag: 'Finished', exitCode: status.exitCode }),
+              status.live
+                ? follow(row.name).pipe(Effect.andThen(row.state === 'busy' ? sync(row.name) : Effect.void))
+                : apply(row.name, { _tag: 'Finished', exitCode: status.exitCode }),
             ),
             Effect.catchTag('HostError', (error) =>
               error.kind === 'not_found'
@@ -111,7 +128,7 @@ const makeFollower = (wakingTimeout: Duration.Input) =>
       );
     });
 
-    return { follow, apply, ring, reconcile };
+    return { follow, apply, ring, sync, reconcile };
   });
 
 /**
