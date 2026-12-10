@@ -4,7 +4,7 @@ import { SqlClient, SqlSchema } from 'effect/sql';
 import { onMessageArrival } from '../arrival.ts';
 import type { ArrivalAction } from '../arrival.ts';
 import { MessageRow, SeatRow } from './schema.ts';
-import type { SeatState } from '../seat.ts';
+import type { SeatRuntime, SeatState } from '../seat.ts';
 
 /** What hc told us about a seat, independent of hc's wire format. */
 export const TurnStarted = Schema.TaggedStruct('TurnStarted', {});
@@ -55,7 +55,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     const findSeat = SqlSchema.findOneOption({
       Request: Schema.String,
       Result: SeatRow,
-      execute: (name) => sql`SELECT name, state, updated_at FROM seats WHERE name = ${name}`,
+      execute: (name) => sql`SELECT name, state, updated_at, cwd, runtime FROM seats WHERE name = ${name}`,
     });
     const queuedFor = SqlSchema.findAll({
       Request: Schema.String,
@@ -84,11 +84,16 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       sql`UPDATE seats SET state = ${state}, updated_at = ${now} WHERE name = ${name}`;
 
     /** Adds a seat as idle, or puts an existing one back to idle. */
-    const registerSeat = Effect.fn('Inbox.registerSeat')(function* (name: string) {
+    const registerSeat = Effect.fn('Inbox.registerSeat')(function* (
+      name: string,
+      record: { readonly cwd: string; readonly runtime: SeatRuntime },
+    ) {
       const now = yield* Clock.currentTimeMillis;
       yield* sql`
-        INSERT INTO seats (name, state, updated_at) VALUES (${name}, 'idle', ${now})
-        ON CONFLICT (name) DO UPDATE SET state = 'idle', updated_at = excluded.updated_at
+        INSERT INTO seats (name, state, updated_at, cwd, runtime)
+        VALUES (${name}, 'idle', ${now}, ${record.cwd}, ${record.runtime})
+        ON CONFLICT (name) DO UPDATE SET
+          state = 'idle', updated_at = excluded.updated_at, cwd = excluded.cwd, runtime = excluded.runtime
       `.pipe(sql.withTransaction);
     });
 

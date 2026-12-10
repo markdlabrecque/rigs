@@ -64,7 +64,7 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   const inbox = yield* Inbox;
   const host = yield* TerminalHost;
   const follower = yield* SeatFollower;
-  yield* inbox.registerSeat(request.seat);
+  yield* inbox.registerSeat(request.seat, { cwd: request.cwd, runtime: 'claude-code' });
   yield* host.launch({ seat: request.seat, cwd: request.cwd });
   yield* follower.follow(request.seat);
   const status = yield* host.status(request.seat);
