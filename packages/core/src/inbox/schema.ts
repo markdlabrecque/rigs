@@ -40,6 +40,7 @@ export const SessionRow = Schema.Struct({
   started_at: Schema.Number,
   ended_at: Schema.NullOr(Schema.Number),
   exit_code: Schema.NullOr(Schema.Number),
+  stopped: Schema.NullOr(Schema.Number),
 });
 export type SessionRow = typeof SessionRow.Type;
 
@@ -110,6 +111,11 @@ const createSessions = Effect.gen(function* () {
   `;
 });
 
+const addSessionStopped = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE sessions ADD COLUMN stopped INTEGER`;
+});
+
 /** The inbox migrations by id; exported so a test can stop at an earlier version. */
 export const inboxMigrationRecord = {
   '0001_create_inbox': createInbox,
@@ -118,6 +124,7 @@ export const inboxMigrationRecord = {
   '0004_create_sessions': createSessions,
   '0005_seat_team': addSeatTeam,
   '0006_seat_guidance': addSeatGuidance,
+  '0007_session_stopped': addSessionStopped,
 };
 
 /** Runs the inbox migrations; provide it above `Inbox.layer` so startup leaves a migrated database. */
