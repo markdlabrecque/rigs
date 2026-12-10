@@ -13,8 +13,11 @@ import type { SeatEvent } from '@rigs/core';
 import { SeatFollower } from './events.ts';
 import {
   DOORBELL_LINE,
+  claimMessage,
+  doneMessage,
   down,
   HandlersLive,
+  listInbox,
   postToolUse,
   ps,
   promptSubmit,
@@ -551,6 +554,44 @@ describe('down and ps', () => {
           seats: [{ seat: 'solo', state: 'busy', inbox: { queued: 0, delivered: 0, claimed: 0, done: 0 } }],
         },
       ]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('puts the message id in delivered mail', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      yield* registerIdle('a');
+      const sent = yield* sendMessage({ from: 'b@t', to: 'a', body: 'hello' });
+      const reply = yield* promptSubmit('a');
+      expect(reply.hookSpecificOutput?.additionalContext).toBe(`[rig] Message ${sent.id} from b@t:\nhello`);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('lists, claims and finishes a message', () => {
+    const fake = makeFake('working');
+    return Effect.gen(function* () {
+      yield* registerIdle('a');
+      const sent = yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      const id = Number(sent.id);
+      expect(yield* listInbox('a')).toEqual({ messages: [{ id, sender: 'b', body: 'hi', state: 'delivered' }] });
+      expect(yield* claimMessage({ seat: 'a', id })).toEqual({ id, state: 'claimed' });
+      expect((yield* listInbox('a')).messages[0]?.state).toBe('claimed');
+      expect(yield* doneMessage({ seat: 'a', id })).toEqual({ id, state: 'done' });
+      expect((yield* listInbox('a')).messages).toEqual([]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('maps core errors to API errors', () => {
+    const fake = makeFake('working');
+    return Effect.gen(function* () {
+      yield* registerIdle('a');
+      const sent = yield* sendMessage({ from: 'b', to: 'a', body: 'hi' });
+      const id = Number(sent.id);
+      yield* listInbox('a');
+      const unknown = yield* Effect.flip(claimMessage({ seat: 'a', id: 999 }));
+      expect(unknown._tag).toBe('InboxMessageNotFound');
+      const early = yield* Effect.flip(doneMessage({ seat: 'a', id }));
+      expect(early).toMatchObject({ _tag: 'InboxWrongState', state: 'delivered', expected: 'claimed' });
     }).pipe(Effect.provide(fake.layer));
   });
 });
