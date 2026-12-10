@@ -1,0 +1,111 @@
+import { HttpApiBuilder } from 'effect/http-api';
+import { Effect, Layer } from 'effect';
+import { RigsApi } from '@rigs/api/http';
+import type { PostToolUseInput, SendRequest, SessionStartInput, StartSeatRequest, StopInput } from '@rigs/api/schemas';
+import { Inbox } from '@rigs/core';
+import type { MessageRow } from '@rigs/core';
+
+import { DOORBELL_LINE, SeatFollower } from './events.ts';
+
+export { DOORBELL_LINE };
+import { TerminalHost } from './host/index.ts';
+import { claudeCodeArgv, LaunchConfig } from './runtime/claude-code.ts';
+
+export const sendMessage = Effect.fn('handlers.send')(function* (request: SendRequest) {
+  const inbox = yield* Inbox;
+  const follower = yield* SeatFollower;
+  const result = yield* inbox.send(request.to, request.from, request.body);
+  if (result.action._tag === 'RingDoorbell') {
+    yield* follower.ring(request.to);
+  }
+  return { id: String(result.id), state: 'queued' as const };
+});
+
+const formatMail = (mail: ReadonlyArray<MessageRow>): string =>
+  mail.map((message) => `[rig] Message from ${message.sender}:\n${message.body}`).join('\n\n');
+
+export const promptSubmit = Effect.fn('handlers.promptSubmit')(function* (seat: string) {
+  const inbox = yield* Inbox;
+  const mail = yield* inbox.promptSubmitted(seat);
+  if (mail.length === 0) {
+    return {};
+  }
+  return {
+    hookSpecificOutput: { hookEventName: 'UserPromptSubmit' as const, additionalContext: formatMail(mail) },
+  };
+});
+
+/** Mail for a busy seat, handed back to the PostToolUse hook as context. Never typed into the terminal. */
+export const postToolUse = Effect.fn('handlers.postToolUse')(function* (seat: string, input: PostToolUseInput) {
+  const inbox = yield* Inbox;
+  const mail = yield* inbox.takeMail(seat, { kind: 'PostToolUse', promptId: input.prompt_id });
+  if (mail.length === 0) {
+    return {};
+  }
+  return {
+    hookSpecificOutput: { hookEventName: 'PostToolUse' as const, additionalContext: formatMail(mail) },
+  };
+});
+
+/** Mail for a seat about to stop: blocks the stop with the mail as the reason, up to the cap per prompt. */
+export const stop = Effect.fn('handlers.stop')(function* (seat: string, input: StopInput) {
+  const inbox = yield* Inbox;
+  const mail = yield* inbox.takeMail(seat, { kind: 'Stop', promptId: input.prompt_id });
+  if (mail.length === 0) {
+    return {};
+  }
+  return { decision: 'block' as const, reason: formatMail(mail) };
+});
+
+/** Records the Claude session id on the seat's open session. A seat with no open session is logged and ignored. */
+export const sessionStart = Effect.fn('handlers.sessionStart')(function* (seat: string, input: SessionStartInput) {
+  const inbox = yield* Inbox;
+  const recorded = yield* inbox.recordSessionId(seat, input.session_id);
+  if (!recorded) {
+    yield* Effect.logWarning(`SessionStart for ${seat} ignored: no open session`);
+  }
+  return {};
+});
+
+/**
+ * Registers the seat, launches it and starts following its events. A seat that is already blocked at launch (the
+ * trust dialog) is reported as blocked; the daemon does not wait for it.
+ */
+export const startSeat = Effect.fn('handlers.startSeat')(function* (request: StartSeatRequest) {
+  const inbox = yield* Inbox;
+  const host = yield* TerminalHost;
+  const follower = yield* SeatFollower;
+  const config = yield* LaunchConfig;
+  yield* inbox.registerSeat(request.seat, { cwd: request.cwd, runtime: 'claude-code' });
+  const launched = yield* host.launch({
+    seat: request.seat,
+    cwd: request.cwd,
+    argv: claudeCodeArgv({ seat: request.seat, settingsFile: config.settingsFile, env: config.env }),
+  });
+  yield* inbox.openSession(request.seat, launched.terminal);
+  yield* follower.follow(request.seat);
+  const status = yield* host.status(request.seat);
+  if (status.status === 'blocked') {
+    yield* follower.apply(request.seat, { _tag: 'Blocked' });
+  }
+  const state = yield* inbox.seatState(request.seat);
+  return { seat: request.seat, state: state ?? ('idle' as const) };
+});
+
+// Errors the API does not declare (unknown seat, host or database failures) become 500s.
+const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
+  handlers.handle('send', ({ payload }) => sendMessage(payload).pipe(Effect.orDie)),
+);
+const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
+  handlers
+    .handle('promptSubmit', ({ query }) => promptSubmit(query.seat).pipe(Effect.orDie))
+    .handle('postToolUse', ({ query, payload }) => postToolUse(query.seat, payload).pipe(Effect.orDie))
+    .handle('sessionStart', ({ query, payload }) => sessionStart(query.seat, payload).pipe(Effect.orDie))
+    .handle('stop', ({ query, payload }) => stop(query.seat, payload).pipe(Effect.orDie)),
+);
+const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
+  handlers.handle('start', ({ payload }) => startSeat(payload).pipe(Effect.orDie)),
+);
+
+/** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */
+export const HandlersLive = Layer.mergeAll(MessagesLive, HooksLive, SeatsLive);

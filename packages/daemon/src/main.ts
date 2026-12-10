@@ -1,0 +1,56 @@
+import { rmSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { SqliteClient } from '@effect/sql-sqlite-bun';
+import { BunHttpServer, BunRuntime } from '@effect/platform-bun';
+import { HttpApiBuilder } from 'effect/http-api';
+import { HttpRouter } from 'effect/http';
+import { Effect, Layer } from 'effect';
+import { RigsApi } from '@rigs/api/http';
+import { resolveSocketPath } from '@rigs/api/schemas';
+import { Inbox, InboxMigrations } from '@rigs/core';
+
+import { DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
+import { HandlersLive } from './handlers.ts';
+import { HcTerminalHost, hcSocketPath } from './host/index.ts';
+import { LaunchConfig } from './runtime/claude-code.ts';
+import { writeHookSettings } from './settings.ts';
+
+const env = process.env;
+const socket = resolveSocketPath(env);
+const stateDir = env['RIGS_STATE_DIR'] ?? join(env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state'), 'rigs');
+// Seats live in a Rigs-owned hc session, never the person's default one.
+const hcEnv = { ...env, HC_SESSION: env['HC_SESSION'] ?? 'rigs' };
+
+const settingsFile = writeHookSettings(stateDir, { hookBinary: env['RIG_HOOK'] ?? 'rig-hook', socket });
+
+// A socket file left by a crashed daemon would make the bind fail.
+rmSync(socket, { force: true });
+
+const Database = InboxMigrations.pipe(Layer.provideMerge(SqliteClient.layer({ filename: join(stateDir, 'rigs.db') })));
+const InboxLive = Inbox.layer.pipe(Layer.provideMerge(Database));
+const HostLive = HcTerminalHost({ socketPath: hcSocketPath(hcEnv) });
+const wakingMs = Number(env['RIGS_WAKING_TIMEOUT_MS']);
+const FollowerLive = SeatFollower.layerWith({
+  wakingTimeout: Number.isFinite(wakingMs) && wakingMs > 0 ? wakingMs : DEFAULT_WAKING_TIMEOUT,
+}).pipe(
+  Layer.provideMerge(Layer.mergeAll(InboxLive, HostLive, Layer.succeed(LaunchConfig, { settingsFile, env: hcEnv }))),
+);
+
+// Seats are checked against the host before the server starts accepting requests.
+const ReconcileLive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const follower = yield* SeatFollower;
+    yield* follower.reconcile;
+  }),
+).pipe(Layer.provideMerge(FollowerLive));
+
+const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+
+const ServerLive = HttpRouter.serve(ApiLive).pipe(
+  Layer.provide(BunHttpServer.layer({ unix: socket })),
+  // The handlers' services are resolved per request, so they are provided to the server.
+  Layer.provide(ReconcileLive),
+);
+
+BunRuntime.runMain(Layer.launch(ServerLive));

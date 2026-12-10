@@ -1,0 +1,50 @@
+import { HttpApi, HttpApiEndpoint, HttpApiGroup } from 'effect/http-api';
+import { Schema } from 'effect';
+
+import {
+  SendRequest,
+  SendResponse,
+  StartSeatRequest,
+  StartSeatResponse,
+  PostToolUseInput,
+  PostToolUseReply,
+  SessionStartInput,
+  SessionStartReply,
+  StopInput,
+  StopReply,
+  UserPromptSubmitInput,
+  UserPromptSubmitReply,
+} from './schemas.ts';
+
+export const MessagesGroup = HttpApiGroup.make('messages').add(
+  HttpApiEndpoint.post('send', '/messages', { payload: SendRequest, success: SendResponse }),
+);
+
+export const HooksGroup = HttpApiGroup.make('hooks').add(
+  HttpApiEndpoint.post('promptSubmit', '/hooks/prompt-submit', {
+    query: { seat: Schema.String },
+    payload: UserPromptSubmitInput,
+    success: UserPromptSubmitReply,
+  }),
+  HttpApiEndpoint.post('postToolUse', '/hooks/post-tool-use', {
+    query: { seat: Schema.String },
+    payload: PostToolUseInput,
+    success: PostToolUseReply,
+  }),
+  HttpApiEndpoint.post('stop', '/hooks/stop', {
+    query: { seat: Schema.String },
+    payload: StopInput,
+    success: StopReply,
+  }),
+  HttpApiEndpoint.post('sessionStart', '/hooks/session-start', {
+    query: { seat: Schema.String },
+    payload: SessionStartInput,
+    success: SessionStartReply,
+  }),
+);
+
+export const SeatsGroup = HttpApiGroup.make('seats').add(
+  HttpApiEndpoint.post('start', '/seats', { payload: StartSeatRequest, success: StartSeatResponse }),
+);
+
+export const RigsApi = HttpApi.make('rigs').add(MessagesGroup).add(HooksGroup).add(SeatsGroup);

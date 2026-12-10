@@ -1,0 +1,129 @@
+import { Context, Deferred, Effect, Fiber, Layer, Queue, Scope, Stream } from 'effect';
+import type { Duration } from 'effect';
+import { Inbox } from '@rigs/core';
+import type { SeatEvent } from '@rigs/core';
+
+import { TerminalHost } from './host/index.ts';
+
+/** The only text the doorbell types. It never carries a message body. */
+export const DOORBELL_LINE = '[rig] You have new messages.';
+
+/** hc statuses that mean the seat is waiting for input. */
+const READY = new Set(['idle', 'done']);
+
+/** How long a waking seat may go without starting a turn before it is put back to idle. */
+export const DEFAULT_WAKING_TIMEOUT: Duration.Input = '30 seconds';
+
+interface Tagged {
+  readonly seat: string;
+  readonly event: SeatEvent;
+  readonly done?: Deferred.Deferred<void>;
+}
+
+const makeFollower = (wakingTimeout: Duration.Input) =>
+  Effect.gen(function* () {
+    const inbox = yield* Inbox;
+    const host = yield* TerminalHost;
+    const queue = yield* Queue.unbounded<Tagged>();
+    // Followers belong to the daemon, not to the request that started the seat.
+    const scope = yield* Scope.Scope;
+    const timers = new Map<string, Fiber.Fiber<void>>();
+
+    /** Puts a seat that is still waking back to idle after the timeout, if its turn never started. */
+    const watchWaking = (seat: string) =>
+      Effect.gen(function* () {
+        const previous = timers.get(seat);
+        if (previous !== undefined) {
+          timers.delete(seat);
+          yield* Fiber.interrupt(previous);
+        }
+        const timer = yield* Effect.sleep(wakingTimeout).pipe(
+          Effect.andThen(inbox.wakingTimedOut(seat)),
+          Effect.asVoid,
+          Effect.catch((error) => Effect.logWarning(`waking timeout for ${seat} failed: ${String(error)}`)),
+          Effect.forkIn(scope),
+        );
+        timers.set(seat, timer);
+      });
+
+    /**
+     * Types the doorbell if hc says the seat is waiting for input, and starts the waking timeout. A host failure is
+     * logged: the mail is queued anyway.
+     */
+    const ring = (seat: string) =>
+      Effect.gen(function* () {
+        yield* watchWaking(seat);
+        const status = yield* host.status(seat);
+        if (status.live && status.status !== null && READY.has(status.status)) {
+          yield* host.send(seat, DOORBELL_LINE);
+        }
+      }).pipe(Effect.catch((error) => Effect.logWarning(`doorbell for ${seat} failed: ${error.message}`)));
+
+    yield* Stream.fromQueue(queue).pipe(
+      Stream.runForEach(({ seat, event, done }) =>
+        inbox.seatEvent(seat, event).pipe(
+          Effect.flatMap((result) => (result.action?._tag === 'RingDoorbell' ? ring(seat) : Effect.void)),
+          Effect.catch((error) => Effect.logWarning(`could not apply ${event._tag} to ${seat}: ${String(error)}`)),
+          Effect.ensuring(done === undefined ? Effect.void : Deferred.succeed(done, undefined)),
+        ),
+      ),
+      Effect.forkScoped,
+    );
+
+    /** Starts following a seat's events in the background, for as long as the daemon runs. */
+    const follow = (seat: string) =>
+      host.events(seat).pipe(
+        Stream.runForEach((event) => Queue.offer(queue, { seat, event })),
+        Effect.catch((error) => Effect.logWarning(`event stream for ${seat} ended: ${error.message}`)),
+        Effect.forkIn(scope),
+        Effect.asVoid,
+      );
+
+    /** Applies an event through the same queue, so it stays in order with followed events. Waits until applied. */
+    const apply = (seat: string, event: SeatEvent) =>
+      Effect.gen(function* () {
+        const done = yield* Deferred.make<void>();
+        yield* Queue.offer(queue, { seat, event, done });
+        yield* Deferred.await(done);
+      });
+
+    /**
+     * Checks every seat that is not dead against the host. A seat whose terminal is gone or no longer live is
+     * finished, with the host's exit code if it gave one. A live seat keeps its state and is followed again. Any
+     * other host error is logged and the seat is left as it is.
+     */
+    const reconcile = Effect.gen(function* () {
+      const seats = yield* inbox.seats();
+      yield* Effect.forEach(
+        seats.filter((row) => row.state !== 'dead'),
+        (row) =>
+          host.status(row.name).pipe(
+            Effect.flatMap((status) =>
+              status.live ? follow(row.name) : apply(row.name, { _tag: 'Finished', exitCode: status.exitCode }),
+            ),
+            Effect.catchTag('HostError', (error) =>
+              error.kind === 'not_found'
+                ? apply(row.name, { _tag: 'Finished', exitCode: null })
+                : Effect.logWarning(`could not reconcile ${row.name}: ${error.message}`),
+            ),
+          ),
+        { discard: true },
+      );
+    });
+
+    return { follow, apply, ring, reconcile };
+  });
+
+/**
+ * Follows seats' hc events and applies them through `Inbox.seatEvent`. Every seat's events go through one queue and
+ * one consumer fiber, so they are applied one at a time, in the order they arrived. A turn end that leaves mail
+ * waiting rings the doorbell, and every ring starts a timeout that puts the seat back to idle if no turn starts.
+ */
+export class SeatFollower extends Context.Service<SeatFollower>()('rigs/daemon/SeatFollower', {
+  make: makeFollower(DEFAULT_WAKING_TIMEOUT),
+}) {
+  static readonly layer = Layer.effect(SeatFollower, makeFollower(DEFAULT_WAKING_TIMEOUT));
+  /** The follower with a chosen waking timeout. */
+  static readonly layerWith = (options: { readonly wakingTimeout: Duration.Input }) =>
+    Layer.effect(SeatFollower, makeFollower(options.wakingTimeout));
+}

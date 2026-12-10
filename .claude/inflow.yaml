@@ -1,0 +1,70 @@
+# Written by inflow init. Review the gates before your first run, then run /inflow check.
+version: 1
+
+defaults:
+  model: sonnet
+  effort: medium
+  max_parallel: 1 # raise once a few runs have gone well
+  stage_timeout: 30m
+  max_visits: 5
+
+# Only used when a bead comes from a tracker ticket. A plan with no tickets never touches a tracker.
+tracker:
+  provider: auto # auto | gitlab | github, from the origin remote
+  labels: # these labels must exist in the tracker
+    in_progress: 'inflow::in-progress'
+    done: 'inflow::done'
+
+worktree:
+  root: .claude/worktrees
+  setup: 'bun install --frozen-lockfile'
+  # teardown: "./scripts/wt-teardown.sh"
+
+branch_prefix: inflow
+
+# Shell commands run in the bead's worktree. Every gate must pass before a bead merges.
+# Together they are the repo's own `bun run check` (see CLAUDE.md), split so a failure names its step.
+gates:
+  format: 'bun run format:check' # oxfmt --check
+  lint: 'bun run lint' # oxlint, warnings as errors
+  typecheck: 'bun run typecheck' # tsrs, through turbo
+  test: 'bun run test' # Vitest under Bun, through turbo
+
+start: implement
+
+# Planning happens in /inflow:plan; each bead already holds its scope, acceptance criteria and plan.
+stages:
+  implement:
+    # No model here on purpose: each bead names its own (haiku, sonnet or opus), and after two failed
+    # attempts the next one steps up a model. Setting model here pins every bead to it.
+    mission: |
+      Implement the bead in {{bead_file}}. Commit on {{branch}}.
+      If {{last_failure}} is set, fix what it describes first.
+    tools: [Read, Grep, Glob, Edit, Write, Bash]
+    max_visits: 6 # two attempts on each model, haiku to opus, before it escalates
+    next: verify
+
+  verify:
+    gates: [format, lint, typecheck, test]
+    outcomes: { pass: review, fail: implement }
+    max_visits: 6
+
+  review:
+    mission: Review the diff on {{branch}} against {{bead_file}}.
+    model: opus
+    effort: high
+    tools: [Read, Grep, Glob, Bash]
+    max_visits: 6
+    outcomes: { approve: merge, changes: implement }
+
+merge:
+  on_gate_fail: implement
+
+# Optional: send each bead through no-mistakes and a GitHub pull request, and open one final pull request when the
+# run completes. Off unless enabled. Needs GitHub, gh signed in, and "no-mistakes init" run in this repository.
+# See "Pull requests" in the inflow README before turning it on.
+# Bead pull requests open into the session's branch (develop); the final one goes from develop into main.
+pull_requests:
+  enabled: false
+  replaces: review # the agent stage that no-mistakes stands in for (default: review, when there is one)
+  ci_timeout: 30m # how long to wait for CI on a pull request's current head

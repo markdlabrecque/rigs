@@ -23,8 +23,9 @@ OpenRig stays useful as a reference: its design ideas, and its record of failure
 **In:**
 
 - Claude Code agents only, run **interactively** (a real TUI session a person can watch and type into).
-- **Herdr** (herdr-core, with herdr-app or the Herdr TUI as the viewer) as the terminal host instead of tmux.
-- A runtime adapter architecture with two implementations: `claude-code` and `terminal`.
+- **herdr-core** (`hc`, viewed with `hc attach`) as the terminal host instead of tmux.
+- A runtime adapter architecture with two implementations: `claude-code` and `terminal`. Only `claude-code` is
+  built for now; `terminal` waits until a non-Claude seat is needed (2026-12-09).
 - Durable messaging between agents using the hybrid delivery design below.
 
 **Out, for now:**
@@ -46,46 +47,65 @@ OpenRig stays useful as a reference: its design ideas, and its record of failure
 | **Seat** | A stable address, such as `builder@myteam`. The Claude session behind it can be replaced (after a crash or a full context window) and the address stays the same. |
 | **Session** | One Claude Code process in one Herdr pane, with its Claude session id, so it can be restored with `claude --resume <id>`. |
 | **Message** | A durable row in the inbox. States: `queued` → `delivered` → `claimed` → `done`. "Delivered" means the text reached the agent; "done" means the agent handled it. |
-| **Terminal host** | The interface for the terminal layer: create pane, run command, send text, read pane, is the process alive. Herdr-core is the first implementation. |
-| **Runtime adapter** | How to launch, check readiness of, and install files into one kind of seat: `claude-code` or `terminal`. Sits on top of the terminal host. |
+| **Terminal host** | The interface for the terminal layer: create pane, run command, send text, read pane, is the process alive. Herdr-core is the first implementation; the Herdr fallback is deferred until hc fails us. |
+| **Runtime adapter** | How to launch, check readiness of, and install files into one kind of seat: `claude-code` or `terminal` (deferred). Sits on top of the terminal host. |
 
 ## Message delivery: the hybrid design
 
 The inbox stores messages durably. The hard part is waking the recipient, because an idle Claude Code session is
-just waiting for typed input. Delivery depends on the seat's state, which comes from Claude Code hooks, not from
-reading the screen.
+just waiting for typed input. Delivery depends on the seat's state, which comes from hc's events, not from hooks and
+not from reading the screen (decided 2026-12-09, see "Decisions so far"):
 
-**Seat states:** `busy`, `idle`, `waking`, `blocked` (waiting on a permission prompt), `dead`.
+- **hc tells the daemon the seat's state.** Claude Code reports its own status to the terminal (OSC 7501), and hc
+  turns that into `turn` and status events: `working`, `done`, `idle`, `blocked`, plus `finished` with an exit
+  code when the process ends. This also catches what hooks miss: Esc-interrupted turns (no `Stop` fires), and
+  permission prompts and the trust dialog, which hc reports as `blocked` at once.
+- **Hooks only carry mail.** `UserPromptSubmit`, `PostToolUse` and `Stop` ask the daemon for waiting messages and
+  return them. They never change the seat's state.
+- **The terminal host interface exposes turn events,** so the Herdr fallback must supply its own (from its hook-
+  driven status) to stay a drop-in.
+
+**Seat states:** `busy`, `idle`, `waking`, `blocked` (waiting on a permission prompt or dialog), `dead`. `waking`
+is the daemon's own flag ("doorbell rung, waiting for the turn to start"); hc doesn't know about doorbells.
 
 **Busy seat** (a turn is running): messages wait in the inbox and are delivered by hooks, never typed.
 
 - `PostToolUse` returns new messages as `additionalContext`, so a long turn sees mail between steps.
 - `Stop` checks the inbox before the turn ends (below).
 
-**Becoming idle** is a request to the daemon, answered in one SQLite transaction. This closes the race where a
-message arrives just as the agent's last hook fires.
+**Ending a turn.** The `Stop` hook is a shortcut, not the source of truth:
 
-1. The `Stop` hook asks: "I'm about to go idle. Anything for me?"
-2. Mail waiting: the daemon marks it delivered and returns it. The hook replies
-   `{"decision": "block", "reason": "<messages>"}` and Claude keeps working. The seat stays `busy`.
-3. No mail: the daemon marks the seat `idle`.
+1. The `Stop` hook asks: "Anything for me before I stop?" Mail waiting: the daemon marks it delivered and returns
+   it. The hook replies `{"decision": "block", "reason": "<messages>"}` and Claude keeps working.
+2. When hc reports the turn ended, the daemon handles it in one SQLite transaction: if mail is waiting, ring the
+   doorbell (seat `waking`); otherwise mark the seat `idle`. The handler must be safe to run twice (each turn ends
+   with two `done` status events).
 
 **Message arrival** is also one transaction: insert the row and read the seat's state.
 
-- `busy`: do nothing; a hook will deliver it.
+- `busy`: do nothing; a hook or the turn-end handler will deliver it.
 - `idle`: set the seat to `waking` and ring the doorbell.
+
+**The race is closed by ordering, not by hooks.** The daemon applies arrivals and turn ends one at a time. If the
+message is stored first, the turn-end handler finds it and rings. If the turn end is handled first, the seat is
+already `idle` when the message arrives, and the arrival rings. Either way nothing is stranded.
 
 **The doorbell** (idle seat): the daemon types a short fixed line into the pane through the terminal host, such
 as "You have new messages." The `UserPromptSubmit` hook on that turn attaches the actual messages as context. Message
-content never passes through the screen, and typing only happens when a hook has confirmed the seat is idle.
+content never passes through the screen, and typing only happens when hc reports the seat `idle` or `done`.
 
 **Edge cases:**
 
-- **Permission prompts:** the `Notification` hook moves the seat to `blocked`. Never ring a blocked seat.
-- **A person typing in an idle pane:** the doorbell would land in their draft. Default: skip the doorbell when a
-  person is attached to that pane and show a notification instead. Revisit after the spike.
-- **A crash mid-turn:** no `Stop` hook fires. A liveness check through the terminal host moves a stuck `busy`
-  seat to `idle` or `dead`.
+- **Permission prompts and dialogs:** hc reports the seat `blocked`. Never ring a blocked seat (hc also refuses
+  to type into one).
+- **A person typing in an idle seat (a draft):** a draft is text a person attached with `hc attach` has typed but
+  not submitted. hc's draft protection holds a send until they submit or clear it, and each keypress extends the
+  wait. After 60 s with no keys it pastes the doorbell after the draft and submits both. So the doorbell goes on
+  its own line and must make sense after a stray fragment (for example "[rig] You have new messages."). Skipping
+  the doorbell while a person is attached is an option if hc can tell the daemon a viewer is attached (unchecked).
+  Don't change hc's `draft_wait`: it is global hc config, not per Rigs session.
+- **A crash mid-turn:** no `Stop` hook fires. hc's `finished` event (with exit code and signal) moves the seat to
+  `dead`.
 - **`Stop` hook loops:** Claude Code passes `stop_hook_active: true` when a `Stop` hook has already blocked in this
   turn. Cap how many times the inbox check can extend one turn.
 - **At-least-once delivery:** anything `delivered` but not `claimed` after a timeout is delivered again. Agents
@@ -96,8 +116,10 @@ content never passes through the screen, and typing only happens when a hook has
 - **Typing whole messages into the pane (OpenRig today):** rejected. It needs constant screen-reading to avoid
   drafts, menus and collapsed pastes, which is most of OpenRig's 10k lines of transport and tmux code.
 - **Doorbell only:** kept, but only for confirmed-idle seats.
-- **Hooks only:** kept for busy seats. On its own it can't wake an idle agent, because no hook fires while Claude
-  waits for input.
+- **Hooks only:** kept for carrying mail to busy seats. On its own it can't wake an idle agent, because no hook
+  fires while Claude waits for input.
+- **Seat state from hooks** (the original plan): replaced by hc's turn events. Hooks miss Esc-interrupted turns, and
+  `Notification` reports a permission prompt about 6 s late.
 - **The agent blocks in a "wait for mail" tool call:** rejected as the main path. It relies on the agent choosing to
   call it, holds a turn open, and makes the session hard for a person to talk to. (OpenRig has this as
   `rig_queue_wait`.)
@@ -115,13 +137,13 @@ The stack is TypeScript on Bun with Effect; see "Decisions so far".
                          |
                       daemon
             /            |              \
-     SQLite        runtime adapters     hook endpoint
-   (seats,        (claude-code,        (Stop, PostToolUse,
-   sessions,       terminal)            UserPromptSubmit,
-   messages)           |                Notification, SessionStart)
-                  terminal host
-                  (herdr-core; a person watches
-                   a seat with `hc attach`)
+     SQLite        runtime adapters     hook endpoint (mail only:
+   (seats,        (claude-code,        Stop, PostToolUse,
+   sessions,       terminal)            UserPromptSubmit)
+   messages)           |
+                  terminal host: herdr-core
+                  (seat state from turn events;
+                   a person watches with `hc attach`)
 ```
 
 - **Hooks** are tiny scripts (or one script with a mode argument) that post to the daemon and print its answer.
@@ -247,20 +269,114 @@ viewing a seat. Herdr 0.9.5 stays a working fallback behind the same interface.
 
 ### Phase 1: messaging spike
 
-The smallest test of the hybrid design: two Claude Code sessions in Herdr, an inbox server (SQLite and about 100
-lines), and `Stop`, `PostToolUse`, `UserPromptSubmit` and `Notification` hooks.
+The smallest test of the hybrid design: two Claude Code sessions in hc terminals, an inbox in SQLite, seat state from
+hc's turn events, and `Stop`, `PostToolUse` and `UserPromptSubmit` hooks carrying mail.
 **Exit:** messages sent to a busy agent arrive by hook; messages sent to an idle agent arrive by doorbell; a message
 sent during the busy-to-idle switch is never lost (test this in a loop).
 
-### Phase 2: daemon and data model
+It's built as real packages (`core`, `daemon`, `hooks`, `cli`), not throwaway spikes, in two slices:
 
-The daemon proper: SQLite schema for seats, sessions and messages; the terminal host interface with a Herdr
-implementation; the two runtime adapters; the hook endpoint. Port the spike's delivery logic into it.
+1. **Wake an idle seat.** The inbox and its transactions in `core`; a daemon on a Unix socket with typed routes
+   (Effect `HttpApi`); the daemon following hc's turn and status events for seat state (`idle`, `busy`, `blocked`,
+   `dead`); one compiled hook binary; seats launched in hc with `RIGS_SEAT` set and Rigs' hooks passed per launch;
+   `rig send`. Exit: a message sent to an idle seat rings the doorbell and arrives in its next turn.
+2. **Busy delivery and the race.** `PostToolUse` and `Stop` deliver mail during a turn (with a cap on how often `Stop`
+   can extend one turn); the turn-end handler rings for mail that arrived during the turn, including Esc-interrupted
+   turns; a `waking` seat that never starts its turn times out. Verify that hc reports `done` only after `Stop`
+   hooks finish (no `done` while a `Stop` hook is extending the turn). Exit: the race test passes, both against
+   SQLite with concurrent calls and end to end with two real seats.
+
+**End-to-end check for slice 1:** `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-wake.ts` from the repository
+root. It builds `rig` and `rig-hook`, starts a core (temporary `HC_SESSION`) and the daemon (temporary state folder),
+starts a seat in a trusted folder (`RIGS_E2E_TRUSTED_DIR`, default the repository), waits for `idle`, runs
+`rig send` and checks that the seat's reply carries a marker only the message body can produce. It also starts a
+seat in an untrusted folder and checks that it is reported `blocked`. It prints the Claude Code, hc and Bun versions,
+cleans up after itself, and is not run by `bun run check` or CI.
+
+**End-to-end check for slice 2:** `RIGS_CLAUDE=~/bin/claude-router RIGS_E2E_ROUNDS=20 bun scripts/e2e-race.ts`
+(shared setup in `scripts/e2e-lib.ts`; not run by `bun run check` or CI). Seats launch through a wrapper adding
+`--permission-mode default` and allowing only `sleep` and a `rig-send` wrapper; hooks run through a wrapper that
+logs each call's start, end and whether it carried mail. It checks:
+
+- **Race:** seats `a` and `b` each run a turn of random `sleep`s and two `rig send`s to the other, and the script
+  sends a fifth message at a random moment. A round ends when both seats are idle (hc and daemon) with nothing
+  queued, checked twice 3 s apart. A message still queued then is lost.
+- **Blocked:** a message to a seat on a permission prompt (a Bash `touch` outside the allowed list) stays queued,
+  no doorbell is typed, and it is delivered once the prompt is answered.
+- **Esc:** a message waiting during a `sleep 30` that is interrupted with Esc is delivered by the doorbell.
+- **Done after Stop:** seat `stopcheck` has a Stop hook that waits 5 s and blocks once on its own. The script
+  follows hc's status events and compares their times with the hook log.
+
+Result (2026-12-09; Claude Code 2.1.341, hc 0.1.22, Bun 1.4.3), all four pass:
+
+- Race: N = 20 rounds, 100 messages, 0 lost, 341 s. Hook calls that carried mail: `PostToolUse` 61,
+  `UserPromptSubmit` after a doorbell 31, `Stop` 2.
+- Blocked: passes.
+- Done after Stop: hc reports `done` only after `Stop` hooks finish. The two `Stop` calls ran 0–5.0 s and
+  5.5–10.5 s after the first began; hc's statuses were `working` before them and one `done` 17 ms after the last
+  ended, with no `done` in between. Same result in five runs.
+- Esc: passes; the message came by the doorbell about 1 s after Esc. After Esc, hc goes `working` → `idle` with
+  no `done`, so `toSeatEvent` maps `idle` to a turn end as well as `done`. The usual `done`, `idle` after a normal
+  turn still ends it once: repeats of the same event are dropped, and a turn end on a `waking` seat changes
+  nothing. (The first run, with only `done` mapped, left the seat `busy` and the message queued for 90 s.)
+
+Message claiming, closing and redelivery stay out of phase 1; they come with `rig inbox` in phase 3.
+
+**Spikes before the slices (2026-12-09; Claude Code 2.1.340, hc 0.1.22, Bun 1.4.3, Effect 4.2.1):**
+
+- **Hooks.** `--settings <file>` adds hooks alongside the account's own; it doesn't replace them. Hooks inherit
+  the seat's environment (`RIGS_SEAT`). `UserPromptSubmit` accepts `additionalContext` as JSON or plain stdout;
+  `PostToolUse` only as JSON (`hookSpecificOutput.additionalContext`), so always reply in JSON. `Stop` with
+  `{"decision": "block", "reason": …}` continues the turn, and the next `Stop` in that turn has
+  `stop_hook_active: true`. The screen then shows "Stop hook reported a problem" with the reason, so a person sees
+  delivered mail as a hook "problem". Every hook input carries a per-turn `prompt_id`.
+- **Gaps in the hooks.** A turn interrupted with Esc (for example a denied permission) fires no `Stop`, so hooks
+  alone would leave the seat `busy`. hc's events do see it: the turn ends with state `idle`. For permission
+  dialogs, `PermissionRequest` fires as the dialog appears, about 6 s before `Notification`
+  (`notification_type: "permission_prompt"`); hc reports `blocked` within 0.1 s. Slash commands fire no
+  `UserPromptSubmit`. These gaps led to taking seat state from hc only (see "Decisions so far").
+- **Doorbell.** Don't use `terminal.send`'s `if: "idle"`: after a normal turn hc reports `done` and stays there, so
+  it would almost never ring. Ring with a plain `terminal.send` after checking that hc's status is `idle` or
+  `done`. hc refuses to type into a `blocked` seat on its own. A send to a `working` seat is typed at once and
+  queued by Claude Code, so don't ring then. Follow `turn` events, not status events: each turn ends with two
+  `done` status events. Draft protection works for a person attached with `hc attach`: a send waits until they
+  submit or clear their draft. But after 60 s of no keys it pastes onto their draft and submits both, so the
+  doorbell line must still make sense with a prefix. Keys sent through the API don't count as a draft.
+- **Daemon socket and hook binary.** Effect's Bun HTTP server and client both take a Unix socket directly
+  (`BunHttpServer.layer({ unix })`, `BunHttpClient.layerOptions({ unix })`); delete a stale socket file before
+  listening. In 4.2.1 the modules are `effect/http` and `effect/http-api`. Hook binaries are about 72 MB, almost
+  all of it the Bun runtime. Startup plus a round trip: about 9 ms with no Effect, 10 ms with Effect Schema only,
+  14 ms with the full typed client (all with `--minify --bytecode`, which needs no top-level await). The hook is a
+  thin client that imports only the shared Schemas; the CLI uses the typed `HttpApiClient`.
+- **Launch.** A seat's folder must already be trusted in its account. An untrusted folder opens on the trust
+  dialog, which hc reports as `blocked` ("trust this folder"); `rig up` should report that instead of waiting.
+
+### Phase 2: seats and sessions
+
+Phase 1 built most of the old phase 2: on-disk SQLite with migrations (`packages/core/src/inbox/schema.ts`), the
+`TerminalHost` interface with hc behind it (`packages/daemon/src/host/`), the hook endpoint and the delivery logic.
+Phase 2 gives seats and sessions a durable record:
+
+1. **Runtime adapter seam.** The Claude-specific launch (argv, `--settings`, `RIGS_SEAT`, removing `CLAUDE*`
+   variables; today in `packages/daemon/src/host/launch.ts`, used by `hc.ts`) moves into a `claude-code` runtime
+   adapter. The terminal host only runs a given argv in a folder.
+2. **Seat record.** The `seats` table gains the seat's working folder and runtime.
+3. **Sessions table.** One row per Claude process: seat, Claude session id, hc terminal, started and ended times,
+   exit code. A `SessionStart` hook records the session id (moved here from phase 3); hc's `finished` event
+   closes the row.
+4. **Daemon restart.** On startup, seats whose terminals are gone are marked `dead`. Restoring them stays in
+   phase 4.
+
+**Exit:** a test starts a seat, kills and restarts the daemon, and the database still has the seat, its session id
+and the right live or dead state. `bun run check` passes; `scripts/e2e-wake.ts` and `scripts/e2e-race.ts` still
+pass.
+
+Deferred: the Herdr fallback terminal host (until hc fails us; the interface already leaves room) and the
+`terminal` runtime adapter (until a non-Claude seat is needed).
 
 ### Phase 3: teams and the CLI
 
-Team spec format, `up`, `down`, `ps`, `send`, `inbox`, `attach`. Managed `CLAUDE.md` blocks. Capture each
-session's Claude session id from the `SessionStart` hook.
+Team spec format, `up`, `down`, `ps`, `send`, `inbox`, `attach`. Managed `CLAUDE.md` blocks.
 
 ### Phase 4: restore and resilience
 
@@ -284,6 +400,8 @@ the terminal for most use.
     find `node` on the PATH.
 - **Claude Code hook behaviour can change between releases.** Pin the tested Claude Code version and keep the
   phase 1 race test as a regression test.
+- **Seat state depends on Claude Code's OSC 7501 status reports and hc 0.1.x.** Both are young and less documented
+  than hooks. Pin hc's version too; the race test covers both.
 
 ## Where to look in OpenRig
 
@@ -321,7 +439,18 @@ and failure cases, not code to copy.
   seat with `hc attach`. Herdr 0.9.5 is the fallback (phase 0 passed on both). Seats launch with `no_parent` and
   `no_notify`, and the launch command removes every inherited `CLAUDE*` variable.
 - Runtime adapters: `claude-code` and `terminal`.
+- Phase 2 scope (2026-12-09): seats and sessions. Deferred: the Herdr fallback terminal host, until hc fails us
+  (the interface already leaves room), and the `terminal` runtime adapter, until a non-Claude seat is needed.
+  Capturing the Claude session id from `SessionStart` moves from phase 3 to phase 2.
 - Hybrid delivery: hooks for busy seats, a confirmed-idle doorbell for idle seats.
+- Seat state comes only from hc's turn and status events (2026-12-09). Hooks only carry mail; the `Stop` hook may
+  hand over waiting mail early, but never changes state. The race is closed by applying arrivals and turn ends one
+  at a time in SQLite transactions. Costs accepted: reliance on hc and Claude Code's OSC 7501 status (less
+  documented than hooks; pin versions, and the race test guards it), and the Herdr fallback must supply turn
+  events through the host interface.
+- The doorbell is a fixed line on its own, safe to land after a person's stray draft; hc's draft protection
+  handles a person mid-typing. Skipping the doorbell while a viewer is attached is open until we know whether hc
+  reports attached viewers.
 - No startup layout; Herdr handles viewing.
 - Chat UI later, as phase 5.
 - Accounts: launch Claude through a configurable launcher that picks the account from the working folder, so a

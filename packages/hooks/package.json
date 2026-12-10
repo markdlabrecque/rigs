@@ -1,0 +1,14 @@
+{
+  "name": "@rigs/hooks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build --compile --minify --bytecode --outfile dist/rig-hook src/main.ts",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
+    "test": "bun --bun vitest run"
+  },
+  "dependencies": {
+    "@rigs/api": "workspace:*",
+    "effect": "4.2.1"
+  }
+}
