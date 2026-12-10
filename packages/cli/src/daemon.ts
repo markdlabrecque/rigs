@@ -1,0 +1,112 @@
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
+
+export const daemonUsage = 'usage: rig daemon <start|stop>';
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+const START_TIMEOUT_MS = 10_000;
+const STOP_TIMEOUT_MS = 10_000;
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error instanceof Error && 'code' in error && error.code === 'EPERM';
+  }
+};
+
+/** The pid in the file, or undefined when the file is missing or unreadable. */
+const readPid = (file: string): number | undefined => {
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  const pid = Number.parseInt(readFileSync(file, 'utf8').trim(), 10);
+  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+};
+
+const waitFor = async (done: () => boolean, timeoutMs: number): Promise<boolean> => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (done()) {
+      return true;
+    }
+    await sleep(50);
+  }
+  return done();
+};
+
+const start = async (env: Env) => {
+  const stateDir = resolveStateDir(env);
+  const pidFile = join(stateDir, 'daemon.pid');
+  const existing = readPid(pidFile);
+  if (existing !== undefined && isAlive(existing)) {
+    process.stderr.write(`rig: daemon already running (pid ${existing})\n`);
+    return 1;
+  }
+  mkdirSync(stateDir, { recursive: true });
+  const socket = resolveSocketPath(env);
+  const log = openSync(join(stateDir, 'daemon.log'), 'a');
+  const binary = env['RIGS_DAEMON'] ?? 'rigs-daemon';
+  let child: ReturnType<typeof Bun.spawn>;
+  try {
+    child = Bun.spawn([binary], { detached: true, stdin: 'ignore', stdout: log, stderr: log, env: { ...env } });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`rig: cannot start ${binary}: ${reason}\n`);
+    return 1;
+  }
+  child.unref();
+  writeFileSync(pidFile, `${child.pid}\n`);
+  if (!(await waitFor(() => existsSync(socket), START_TIMEOUT_MS))) {
+    process.stderr.write(`rig: daemon did not open ${socket} in time; see ${join(stateDir, 'daemon.log')}\n`);
+    return 1;
+  }
+  process.stdout.write(`daemon started (pid ${child.pid})\n`);
+  return 0;
+};
+
+const stop = async (env: Env) => {
+  const pidFile = join(resolveStateDir(env), 'daemon.pid');
+  const pid = readPid(pidFile);
+  if (pid === undefined) {
+    process.stderr.write('rig: daemon is not running\n');
+    return 1;
+  }
+  if (isAlive(pid)) {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`rig: cannot signal pid ${pid}: ${reason}\n`);
+      return 1;
+    }
+    if (!(await waitFor(() => !isAlive(pid), STOP_TIMEOUT_MS))) {
+      process.stderr.write(`rig: daemon (pid ${pid}) did not exit in time\n`);
+      return 1;
+    }
+  }
+  rmSync(pidFile, { force: true });
+  process.stdout.write('daemon stopped\n');
+  return 0;
+};
+
+/** `rig daemon <start|stop>`: resolves to the exit code. */
+export const daemon = async (args: ReadonlyArray<string>, env: Env) => {
+  const [action] = args;
+  if (action === 'start') {
+    return start(env);
+  }
+  if (action === 'stop') {
+    return stop(env);
+  }
+  process.stderr.write(`${daemonUsage}\n`);
+  return 2;
+};

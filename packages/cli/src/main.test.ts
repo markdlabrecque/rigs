@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@effect/vitest';
@@ -54,5 +54,58 @@ describe('rig send', () => {
     } finally {
       await server.stop(true);
     }
+  });
+});
+
+describe('rig daemon', () => {
+  let dir = '';
+  let env = { RIGS_STATE_DIR: '', RIGS_SOCKET: '', RIGS_DAEMON: '' };
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rig-cli-'));
+    const standIn = join(dir, 'fake-daemon.ts');
+    writeFileSync(
+      standIn,
+      "#!/usr/bin/env bun\nBun.serve({ unix: process.env['RIGS_SOCKET'] ?? '', fetch: () => new Response('ok') });\nconsole.log('stand-in up');\n",
+    );
+    chmodSync(standIn, 0o755);
+    env = { RIGS_STATE_DIR: join(dir, 'state'), RIGS_SOCKET: join(dir, 'rigs.sock'), RIGS_DAEMON: standIn };
+  });
+  afterEach(() => {
+    const pidFile = join(dir, 'state', 'daemon.pid');
+    if (existsSync(pidFile)) {
+      try {
+        process.kill(Number.parseInt(readFileSync(pidFile, 'utf8'), 10), 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('start writes the pid file and logs; a second start refuses; stop signals and removes the file', async () => {
+    const started = await runRig(['daemon', 'start'], env);
+    expect(started.stderr).toBe('');
+    expect(started.code).toBe(0);
+    const pidFile = join(dir, 'state', 'daemon.pid');
+    const pid = Number.parseInt(readFileSync(pidFile, 'utf8'), 10);
+    expect(pid).toBeGreaterThan(0);
+    expect(existsSync(env['RIGS_SOCKET'] ?? '')).toBe(true);
+
+    const again = await runRig(['daemon', 'start'], env);
+    expect(again.code).not.toBe(0);
+    expect(again.stderr).toMatch(/already running/);
+
+    const stopped = await runRig(['daemon', 'stop'], env);
+    expect(stopped.stderr).toBe('');
+    expect(stopped.code).toBe(0);
+    expect(existsSync(pidFile)).toBe(false);
+    expect(() => process.kill(pid, 0)).toThrow();
+    expect(readFileSync(join(dir, 'state', 'daemon.log'), 'utf8')).toMatch(/stand-in up/);
+  });
+
+  it('stop without a pid file says the daemon is not running', async () => {
+    const result = await runRig(['daemon', 'stop'], env);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toMatch(/not running/);
   });
 });
