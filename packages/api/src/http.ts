@@ -8,6 +8,9 @@ import {
   StartSeatResponse,
   AccountNeedsLauncher,
   TeamRunning,
+  DownRequest,
+  DownResponse,
+  PsResponse,
   UpRequest,
   UpResponse,
   PostToolUseInput,
@@ -49,6 +52,7 @@ export const HooksGroup = HttpApiGroup.make('hooks').add(
 
 export const SeatsGroup = HttpApiGroup.make('seats').add(
   HttpApiEndpoint.post('start', '/seats', { payload: StartSeatRequest, success: StartSeatResponse }),
+  HttpApiEndpoint.get('ps', '/seats', { success: PsResponse }),
 );
 
 export const TeamsGroup = HttpApiGroup.make('teams').add(
@@ -57,6 +61,7 @@ export const TeamsGroup = HttpApiGroup.make('teams').add(
     success: UpResponse,
     error: [TeamRunning, AccountNeedsLauncher],
   }),
+  HttpApiEndpoint.post('down', '/teams/down', { payload: DownRequest, success: DownResponse }),
 );
 
 export const RigsApi = HttpApi.make('rigs').add(MessagesGroup).add(HooksGroup).add(SeatsGroup).add(TeamsGroup);

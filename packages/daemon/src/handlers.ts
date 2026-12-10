@@ -4,6 +4,7 @@ import { RigsApi } from '@rigs/api/http';
 import { AccountNeedsLauncher, TeamRunning } from '@rigs/api/schemas';
 import type {
   PostToolUseInput,
+  DownRequest,
   SendRequest,
   SessionStartInput,
   StartSeatRequest,
@@ -147,6 +148,55 @@ export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
   return { team: spec.team, seats };
 });
 
+/**
+ * Stops every live seat of a team: kills its terminal (a terminal the host no longer knows is fine), closes its open
+ * sessions and marks it dead. Returns the seats it stopped; an unknown team gives an empty list.
+ */
+export const down = Effect.fn('handlers.down')(function* (request: DownRequest) {
+  const inbox = yield* Inbox;
+  const host = yield* TerminalHost;
+  const stopped: Array<string> = [];
+  for (const row of yield* inbox.seatsOfTeam(request.team)) {
+    if (row.state === 'dead') {
+      continue;
+    }
+    yield* host.kill(row.name).pipe(
+      Effect.catchIf(
+        (error) => error.kind === 'not_found',
+        () => Effect.void,
+      ),
+    );
+    yield* inbox.endSessions(row.name);
+    stopped.push(row.name);
+  }
+  return { team: request.team, seats: stopped };
+});
+
+/** Every seat with its state and inbox counts by message state, grouped by team; teamless seats are one group. */
+export const ps = Effect.fn('handlers.ps')(function* () {
+  const inbox = yield* Inbox;
+  const rows = yield* inbox.seats();
+  const counts = yield* inbox.messageCounts();
+  const groups = new Map<
+    string | null,
+    Array<{
+      seat: string;
+      state: (typeof rows)[number]['state'];
+      inbox: Record<'queued' | 'delivered' | 'claimed' | 'done', number>;
+    }>
+  >();
+  for (const row of rows) {
+    const group = groups.get(row.team) ?? [];
+    group.push({
+      seat: row.name,
+      state: row.state,
+      inbox: counts[row.name] ?? { queued: 0, delivered: 0, claimed: 0, done: 0 },
+    });
+    groups.set(row.team, group);
+  }
+  return { teams: [...groups].map(([team, seats]) => ({ team, seats })) };
+});
+
 // Errors the API does not declare (unknown seat, host or database failures) become 500s.
 const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
   handlers.handle('send', ({ payload }) => sendMessage(payload).pipe(Effect.orDie)),
@@ -159,17 +209,23 @@ const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
     .handle('stop', ({ query, payload }) => stop(query.seat, payload).pipe(Effect.orDie)),
 );
 const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
-  handlers.handle('start', ({ payload }) => startSeat(payload).pipe(Effect.orDie)),
+  handlers
+    .handle('start', ({ payload }) => startSeat(payload).pipe(Effect.orDie))
+    .handle('ps', () => ps().pipe(Effect.orDie)),
 );
 
 const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
-  handlers.handle('up', ({ payload }) =>
-    up(payload).pipe(
-      Effect.catch((error) =>
-        error._tag === 'TeamRunning' || error._tag === 'AccountNeedsLauncher' ? Effect.fail(error) : Effect.die(error),
+  handlers
+    .handle('up', ({ payload }) =>
+      up(payload).pipe(
+        Effect.catch((error) =>
+          error._tag === 'TeamRunning' || error._tag === 'AccountNeedsLauncher'
+            ? Effect.fail(error)
+            : Effect.die(error),
+        ),
       ),
-    ),
-  ),
+    )
+    .handle('down', ({ payload }) => down(payload).pipe(Effect.orDie)),
 );
 
 /** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */
