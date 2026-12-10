@@ -5,7 +5,7 @@ const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)
 
 /**
  * The hook settings every seat is launched with (`claude --settings <file>`): `UserPromptSubmit`,
- * `PostToolUse` and `Stop` run `rig-hook` in the matching mode. The socket goes in the command because the seat's environment is the terminal host's,
+ * `PostToolUse`, `SessionStart` and `Stop` run `rig-hook` in the matching mode. The socket goes in the command because the seat's environment is the terminal host's,
  * not the daemon's.
  */
 export const hookSettings = (options: { readonly hookBinary: string; readonly socket: string }) => {
@@ -23,6 +23,7 @@ export const hookSettings = (options: { readonly hookBinary: string; readonly so
     hooks: {
       UserPromptSubmit: entry('prompt-submit'),
       PostToolUse: entry('post-tool-use'),
+      SessionStart: entry('session-start'),
       Stop: entry('stop'),
     },
   };

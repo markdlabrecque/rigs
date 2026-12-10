@@ -53,6 +53,21 @@ describe('Inbox', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('records the session id on the open session only', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* inbox.registerSeat('a', seatRecord);
+      expect(yield* inbox.recordSessionId('a', 'c1')).toBe(false);
+      yield* inbox.openSession('a', 't7');
+      expect(yield* inbox.recordSessionId('a', 'c1')).toBe(true);
+      expect(yield* inbox.recordSessionId('a', 'c2')).toBe(true);
+      yield* inbox.seatEvent('a', { _tag: 'Finished', exitCode: 0 });
+      expect(yield* inbox.recordSessionId('a', 'c3')).toBe(false);
+      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c2' }]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('rings the doorbell for an idle seat and leaves it waking', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;

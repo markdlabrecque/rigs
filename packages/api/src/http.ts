@@ -8,6 +8,8 @@ import {
   StartSeatResponse,
   PostToolUseInput,
   PostToolUseReply,
+  SessionStartInput,
+  SessionStartReply,
   StopInput,
   StopReply,
   UserPromptSubmitInput,
@@ -33,6 +35,11 @@ export const HooksGroup = HttpApiGroup.make('hooks').add(
     query: { seat: Schema.String },
     payload: StopInput,
     success: StopReply,
+  }),
+  HttpApiEndpoint.post('sessionStart', '/hooks/session-start', {
+    query: { seat: Schema.String },
+    payload: SessionStartInput,
+    success: SessionStartReply,
   }),
 );
 

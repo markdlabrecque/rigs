@@ -11,7 +11,16 @@ import { Inbox, InboxMigrations } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
 import { SeatFollower } from './events.ts';
-import { DOORBELL_LINE, HandlersLive, postToolUse, promptSubmit, sendMessage, startSeat, stop } from './handlers.ts';
+import {
+  DOORBELL_LINE,
+  HandlersLive,
+  postToolUse,
+  promptSubmit,
+  sendMessage,
+  sessionStart,
+  startSeat,
+  stop,
+} from './handlers.ts';
 import { TerminalHost } from './host/index.ts';
 import type { HostError, SeatStatus } from './host/index.ts';
 import { LaunchConfig } from './runtime/claude-code.ts';
@@ -261,6 +270,39 @@ describe('turn-end delivery', () => {
   });
 });
 
+const startInput = (id: string, source: string) => ({
+  session_id: id,
+  transcript_path: '/t',
+  cwd: '/w',
+  hook_event_name: 'SessionStart' as const,
+  source,
+});
+
+describe('sessionStart', () => {
+  it.effect('sets the session id on the open session and replaces it on a later start', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      yield* inbox.registerSeat('a', seatRecord);
+      yield* inbox.openSession('a', 't7');
+      expect(yield* sessionStart('a', startInput('c1', 'startup'))).toEqual({});
+      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c1' }]);
+      yield* sessionStart('a', startInput('c2', 'clear'));
+      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c2' }]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('ignores a seat with no open session', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a', seatRecord);
+      expect(yield* sessionStart('a', startInput('c1', 'startup'))).toEqual({});
+    }).pipe(Effect.provide(fake.layer));
+  });
+});
+
 describe('hookSettings', () => {
   it('runs rig-hook for UserPromptSubmit with the socket', () => {
     const settings = hookSettings({ hookBinary: 'rig-hook', socket: '/run/rigs.sock' });
@@ -268,6 +310,7 @@ describe('hookSettings', () => {
       "RIGS_SOCKET='/run/rigs.sock' 'rig-hook' prompt-submit",
     );
     expect(settings.hooks.PostToolUse[0]?.hooks[0]?.command).toMatch(/ post-tool-use$/);
+    expect(settings.hooks.SessionStart[0]?.hooks[0]?.command).toMatch(/ session-start$/);
     expect(settings.hooks.Stop[0]?.hooks[0]?.command).toMatch(/ stop$/);
   });
 });

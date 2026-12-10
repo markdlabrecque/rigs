@@ -105,6 +105,16 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       `;
     });
 
+    /** Sets the Claude session id on the seat's open session, replacing an older one. Returns whether a row changed. */
+    const recordSessionId = Effect.fn('Inbox.recordSessionId')(function* (seat: string, sessionId: string) {
+      const changed = yield* sql<{ id: number }>`
+        UPDATE sessions SET claude_session_id = ${sessionId}
+        WHERE seat = ${seat} AND ended_at IS NULL
+        RETURNING id
+      `;
+      return changed.length > 0;
+    });
+
     /** Queues a message and decides in the same transaction whether to ring the seat's doorbell. */
     const send = Effect.fn('Inbox.send')(function* (seat: string, sender: string, body: string) {
       const now = yield* Clock.currentTimeMillis;
@@ -235,7 +245,17 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return row._tag === 'None' ? undefined : row.value.state;
     });
 
-    return { registerSeat, openSession, send, seatEvent, wakingTimedOut, takeMail, promptSubmitted, seatState };
+    return {
+      registerSeat,
+      openSession,
+      recordSessionId,
+      send,
+      seatEvent,
+      wakingTimedOut,
+      takeMail,
+      promptSubmitted,
+      seatState,
+    };
   }),
 }) {
   static readonly layer = Layer.effect(Inbox, Inbox.make);
