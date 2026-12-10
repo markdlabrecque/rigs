@@ -41,7 +41,15 @@ const makeHost = (fates: Map<string, Fate>, later: Map<string, Stream.Stream<Sea
 const daemonLayer = (file: string, host: TerminalHost['Service']) =>
   SeatFollower.layer.pipe(
     Layer.provideMerge(Layer.succeed(TerminalHost, host)),
-    Layer.provideMerge(Layer.succeed(LaunchConfig, { settingsFile: '/s.json', env: {}, settleTimeoutMillis: 0 })),
+    Layer.provideMerge(
+      Layer.succeed(LaunchConfig, {
+        settingsFile: '/s.json',
+        socket: '/r.sock',
+        rigPath: '/bin/rig',
+        env: {},
+        settleTimeoutMillis: 0,
+      }),
+    ),
     Layer.provideMerge(Inbox.layer),
     Layer.provideMerge(InboxMigrations),
     Layer.provideMerge(SqliteClient.layer({ filename: file })),
