@@ -9,3 +9,5 @@ CLAUDE.local.md
 # inflow run data
 .claude/inflow-runs/
 .claude/worktrees/
+packages/app/src-tauri/target/
+packages/app/src-tauri/gen/
