@@ -95,10 +95,11 @@ const lineWith = async (stream: ReadableStream<Uint8Array>, prefix: string, time
   const decoder = new TextDecoder();
   let text = '';
   const deadline = Date.now() + timeoutMs;
+  const expired = Bun.sleep(timeoutMs).then(() => undefined);
   while (Date.now() < deadline) {
-    const chunk = await Promise.race([reader.read(), Bun.sleep(1000).then(() => undefined)]);
+    const chunk = await Promise.race([reader.read(), expired]);
     if (chunk === undefined) {
-      continue;
+      break;
     }
     if (chunk.done) {
       break;
