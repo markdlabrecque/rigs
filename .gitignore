@@ -11,3 +11,4 @@ CLAUDE.local.md
 .claude/worktrees/
 packages/app/src-tauri/target/
 packages/app/src-tauri/gen/
+!packages/app/src-tauri/dist/
