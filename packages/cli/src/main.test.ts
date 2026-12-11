@@ -66,6 +66,26 @@ describe('rig send', () => {
   });
 });
 
+describe('rig send to an unknown seat', () => {
+  it('prints no such seat and exits non-zero', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rig-cli-'));
+    const socket = join(dir, 'fake.sock');
+    const server = Bun.serve({
+      unix: socket,
+      fetch: () => Response.json({ _tag: 'SeatNotFound', seat: 'nope' }, { status: 404 }),
+    });
+    try {
+      const result = await runRig(['send', 'nope', 'hello'], { RIGS_SOCKET: socket });
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toBe('rig: send failed: no such seat: nope\n');
+    } finally {
+      await server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('rig daemon', () => {
   let dir = '';
   let env = { RIGS_STATE_DIR: '', RIGS_SOCKET: '', RIGS_DAEMON: '', PATH: '', HC_LOG: '' };
@@ -424,7 +444,7 @@ describe('rig up, down, ps', () => {
     const server = serve(
       socket,
       seen,
-      new Map([['GET /seats/a%40t', { body: { seat: 'a@t', guidance: 'be kind\nand brief' } }]]),
+      new Map([['GET /seats/a%40t', { body: { seat: 'a@t', guidance: 'be kind\nand brief', transcript_path: null } }]]),
     );
     try {
       const result = await runRig(['ps', '--seat', 'a@t'], { RIGS_SOCKET: socket });
@@ -466,8 +486,16 @@ describe('rig up, down, ps', () => {
 
   it('prints every command in usage', async () => {
     const result = await runRig([], {});
-    for (const word of ['send', 'inbox', 'up', 'down', 'ps', 'attach', 'daemon']) {
+    for (const word of ['send', 'inbox', 'up', 'down', 'ps', 'attach', 'ui', 'daemon']) {
       expect(result.stderr).toContain(`rig ${word}`);
     }
+  });
+});
+
+describe('rig ui', () => {
+  it('prints usage and exits 2 given any argument', async () => {
+    const result = await runRig(['ui', 'extra'], {});
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('usage: rig ui');
   });
 });

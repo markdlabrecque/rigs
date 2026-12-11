@@ -10,6 +10,7 @@
   "dependencies": {
     "@rigs/api": "workspace:*",
     "@rigs/core": "workspace:*",
+    "@rigs/ui": "workspace:*",
     "effect": "4.2.1"
   }
 }

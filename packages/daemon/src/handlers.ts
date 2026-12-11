@@ -27,7 +27,9 @@ import { claudeCodeArgv, LaunchConfig } from './runtime/claude-code.ts';
 export const sendMessage = Effect.fn('handlers.send')(function* (request: SendRequest) {
   const inbox = yield* Inbox;
   const follower = yield* SeatFollower;
-  const result = yield* inbox.send(request.to, request.from, request.body);
+  const result = yield* inbox
+    .send(request.to, request.from, request.body)
+    .pipe(Effect.catchTag('SeatNotFound', (e) => Effect.fail(new SeatNotFound({ seat: e.seat }))));
   if (result.action._tag === 'RingDoorbell') {
     yield* follower.ring(request.to);
   }
@@ -113,7 +115,7 @@ export const stop = Effect.fn('handlers.stop')(function* (seat: string, input: S
 /** Records the Claude session id on the seat's open session. A seat with no open session is logged and ignored. */
 export const sessionStart = Effect.fn('handlers.sessionStart')(function* (seat: string, input: SessionStartInput) {
   const inbox = yield* Inbox;
-  const recorded = yield* inbox.recordSessionId(seat, input.session_id);
+  const recorded = yield* inbox.recordSession(seat, input.session_id, input.transcript_path);
   if (!recorded) {
     yield* Effect.logWarning(`SessionStart for ${seat} ignored: no open session`);
   }
@@ -345,12 +347,32 @@ export const seatGuidance = Effect.fn('handlers.seatGuidance')(function* (seat: 
   if (row === undefined) {
     return yield* new SeatNotFound({ seat });
   }
-  return { seat: row.name, guidance: row.guidance };
+  const transcriptPath = yield* inbox.latestTranscriptPath(seat);
+  return { seat: row.name, guidance: row.guidance, transcript_path: transcriptPath ?? null };
 });
 
-// Errors the API does not declare (unknown seat, host or database failures) become 500s.
+/** Every message to or from the team's seats, oldest first. */
+export const teamMessages = Effect.fn('handlers.teamMessages')(function* (team: string) {
+  const inbox = yield* Inbox;
+  const rows = yield* inbox.teamMessages(team);
+  return {
+    messages: rows.map((row) => ({
+      id: row.id,
+      sender: row.sender,
+      recipient: row.seat,
+      body: row.body,
+      state: row.state,
+      created_at: row.created_at,
+      delivered_at: row.delivered_at,
+    })),
+  };
+});
+
+// An unknown seat is a declared 404; other errors (host or database failures) become 500s.
 const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
-  handlers.handle('send', ({ payload }) => sendMessage(payload).pipe(Effect.orDie)),
+  handlers.handle('send', ({ payload }) =>
+    sendMessage(payload).pipe(Effect.catchIf((e) => e._tag !== 'SeatNotFound', Effect.die)),
+  ),
 );
 // Errors the API does not declare (database failures) become 500s.
 const isUndeclared = <E extends { readonly _tag: string }>(
@@ -385,7 +407,8 @@ const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
         Effect.catch((error) => (error._tag === 'AccountNeedsLauncher' ? Effect.fail(error) : Effect.die(error))),
       ),
     )
-    .handle('down', ({ payload }) => down(payload).pipe(Effect.orDie)),
+    .handle('down', ({ payload }) => down(payload).pipe(Effect.orDie))
+    .handle('messages', ({ params }) => teamMessages(params.team).pipe(Effect.orDie)),
 );
 
 /** The API's handlers. Needs `Inbox`, `TerminalHost`, `SeatFollower` and `LaunchConfig`. */

@@ -33,9 +33,9 @@ OpenRig stays useful as a reference: its design ideas, and its record of failure
 - Codex, Pi, OMP or any other runtime.
 - tmux. The terminal host interface leaves room to add it back later.
 - OpenRig's startup layout and overview views. `up` starts seats and nothing else; arranging them is Herdr's job.
-- Missions, workflows, gateways, multi-host relay, the web UI.
+- Missions, workflows, gateways, multi-host relay.
 
-**Later:** a chat UI, in the style of T3 Code or Ovis (phase 5).
+**Later:** a local web page to watch and talk to a team (phase 5), then a desktop app (phase 6).
 
 ## Core concepts
 
@@ -131,9 +131,11 @@ content never passes through the screen, and typing only happens when hc reports
 The stack is TypeScript on Bun with Effect; see "Decisions so far".
 
 ```
- rig CLI                               chat UI (phase 5)
-     \                                      /
-      +---- local socket / HTTP to the daemon ----+
+ rig CLI                       browser (phase 5; other devices through `tailscale serve`)
+     |                              |
+     |                        rig ui: Bun server on localhost; serves the page,
+     |                              | reads transcripts, relays to the daemon
+     +---- HTTP over the daemon's unix socket ----+
                          |
                       daemon
             /            |              \
@@ -167,6 +169,7 @@ The binary is `rig`, the same name as OpenRig's CLI. The collision is accepted.
 | `rig send <seat> <text>` | Queue a message |
 | `rig inbox` | For an agent: list, claim and close its own messages |
 | `rig attach <seat>` | Attach this terminal to the seat (`hc attach`; Ctrl+\ detaches) |
+| `rig ui` | Serve the team's web page on localhost (phase 5) |
 
 ## Phases
 
@@ -424,12 +427,50 @@ a seat on its own.
 Out of phase 4: restoring seats automatically, replacing a session when its context fills, new liveness checks,
 the Herdr fallback host and the `terminal` adapter.
 
-### Phase 5: chat UI
+### Phase 5: a web page for the team
 
-A chat interface in the style of T3 Code or Ovis, as another daemon client: pick a seat, read its conversation,
-send it messages, see the team's message traffic. Open questions for later: web or desktop; reading the
-conversation from Claude Code's transcript files or from hook events; whether the chat UI can replace looking at
-the terminal for most use.
+Phase 4 left a team that a person watches and steers from the terminal: `rig ps`, `rig send` and `rig attach`.
+Phase 5 adds a local web page for the same team, started by `rig ui`: a small Bun server that serves the page and
+relays to the daemon's unix socket. The daemon keeps its unix socket only. The page is another client; the
+terminal stays, and `rig attach` is still how a person takes over a seat. Two slices, each its own issue and inflow
+plan; slice B depends on slice A.
+
+- **Where it listens.** `rig ui` listens on localhost only. To use it from another device, publish it to the
+  tailnet over HTTPS with `tailscale serve`. Rigs has no login code.
+- **A seat's conversation** comes from Claude Code's transcript JSONL file, read-only. `SessionStart` already
+  carries `transcript_path`; the daemon stores it on the seat's session row next to the Claude session id (an
+  additive migration). Only user, assistant and tool records are read, validated with Effect Schema; unknown record
+  types are skipped. Rigs never writes to the file. The format isn't a public contract, so pin the tested Claude
+  Code version, as for hooks. Tested with Claude Code 2.1.341.
+- **Updates** come from polling every second or two, not live streaming.
+- **Frontend stack:** React with TSX, bundled by Bun through the Bun.serve HTML import; no router, state library,
+  component kit or CSS framework.
+
+1. **See the team.** `rig ui` serves the page on localhost and relays to the daemon. The page shows the team's
+   seats and their state, one seat's conversation from its transcript, and the team's message log, from one new
+   daemon endpoint that lists a team's messages.
+   Exit: with a running two-seat team, `rig ui` shows both seats' states updating, a seat's conversation including
+   a reply it just made, and mail between the seats. Reachable from another device through `tailscale serve`
+   (a manual check, documented).
+2. **Talk to a seat.** What a person types in the page reaches the seat as mail from them, through the inbox, with
+   the same delivery guarantees as `rig send`. The seat's reply shows up in the conversation view.
+   Exit: a message typed in the page to an idle seat wakes it, and its reply appears in the page.
+
+**End-to-end check for slice A:** `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-ui.ts` (shared setup in
+`scripts/e2e-lib.ts`; not run by `bun run check` or CI). It starts a two-seat team and `rig ui` on a free port, and
+checks that `/` returns HTML, `/api/seats` shows both seats with states that change as they work, one seat's mail
+to the other is listed by `/api/teams/<team>/messages`, and the receiver's `/api/seats/<seat>/conversation`
+includes its reply (a marker only the message can produce). The script also covers slice B's send: it then sends
+to an idle seat through `POST /api/seats/<seat>/messages` and finds its reply in the conversation. The tailscale
+check stays manual (see `docs/ui.md`).
+
+Out of phase 5: logins, multi-user and remote access beyond `tailscale serve`; starting and stopping teams or
+editing specs from the page; live streaming; replacing the terminal; the Herdr fallback host and the `terminal`
+adapter.
+
+### Phase 6: desktop app
+
+Later, and not scoped: the phase 5 page in a desktop app.
 
 ## Risks
 
@@ -503,6 +544,14 @@ and failure cases, not code to copy.
   reports attached viewers.
 - No startup layout; Herdr handles viewing.
 - Chat UI later, as phase 5.
+- Phase 5 scope (2026-12-10): a local web page started by `rig ui`, a small Bun server that serves the page and
+  relays to the daemon, which keeps its unix socket only. Two slices, "see the team" then "talk to a seat". It
+  listens on localhost; other devices reach it through `tailscale serve`, and Rigs has no login code. A seat's
+  conversation is read from Claude Code's transcript file (path stored from `SessionStart`), never written. Typed
+  text reaches a seat as inbox mail. Cut: logins, multi-user, remote access beyond `tailscale serve`, starting
+  teams or editing specs from the page, live streaming (poll instead), replacing the terminal. A desktop app is
+  a later phase. The frontend stack is React with TSX, bundled by Bun through the Bun.serve HTML import; no
+  router, state library, component kit or CSS framework.
 - Accounts: launch Claude through a configurable launcher that picks the account from the working folder, so a
   seat's account follows its folder by the same rules as everywhere else.
   A team spec may pin an account (`account: work` or `personal`, passed as `--work` or `--personal`), with an

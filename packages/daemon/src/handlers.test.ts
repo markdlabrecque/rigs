@@ -25,6 +25,7 @@ import {
   postToolUse,
   ps,
   seatGuidance,
+  teamMessages,
   promptSubmit,
   sendMessage,
   sessionStart,
@@ -331,6 +332,46 @@ describe('handlers', () => {
   });
 });
 
+describe('POST /messages', () => {
+  it.live('returns a declared 404 SeatNotFound for a seat that does not exist', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      expect(yield* Effect.flip(sendMessage({ from: 'user', to: 'nope@t', body: 'hi' }))).toMatchObject({
+        _tag: 'SeatNotFound',
+        seat: 'nope@t',
+        message: 'no such seat: nope@t',
+      });
+      const inbox = yield* Inbox;
+      const services = Context.make(Inbox, inbox).pipe(
+        Context.add(TerminalHost, yield* TerminalHost),
+        Context.add(SeatFollower, yield* SeatFollower),
+        Context.add(LaunchConfig, {
+          settingsFile: '/s.json',
+          socket: '/r.sock',
+          rigPath: '/bin/rig',
+          env: {},
+          settleTimeoutMillis: 0,
+        }),
+      );
+      const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+      const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
+      const response = yield* Effect.promise(() =>
+        web.handler(
+          new Request('http://localhost/messages', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ from: 'user', to: 'nope@t', body: 'hi' }),
+          }),
+          services,
+        ),
+      );
+      expect(response.status).toBe(404);
+      expect(yield* Effect.promise(() => response.json())).toMatchObject({ _tag: 'SeatNotFound', seat: 'nope@t' });
+      yield* Effect.promise(() => web.dispose());
+    }).pipe(Effect.provide(fake.layer));
+  });
+});
+
 describe('turn-end delivery', () => {
   it.effect('mail to a busy seat comes back through postToolUse and stop, never typed', () => {
     const fake = makeFake('working');
@@ -444,9 +485,9 @@ describe('turn-end delivery', () => {
   });
 });
 
-const startInput = (id: string, source: string) => ({
+const startInput = (id: string, source: string, transcriptPath = '/t') => ({
   session_id: id,
-  transcript_path: '/t',
+  transcript_path: transcriptPath,
   cwd: '/w',
   hook_event_name: 'SessionStart' as const,
   source,
@@ -461,9 +502,13 @@ describe('sessionStart', () => {
       yield* registerIdle('a');
       yield* inbox.openSession('a', 't7');
       expect(yield* sessionStart('a', startInput('c1', 'startup'))).toEqual({});
-      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c1' }]);
-      yield* sessionStart('a', startInput('c2', 'clear'));
-      expect(yield* sql`SELECT claude_session_id FROM sessions`).toEqual([{ claude_session_id: 'c2' }]);
+      expect(yield* sql`SELECT claude_session_id, transcript_path FROM sessions`).toEqual([
+        { claude_session_id: 'c1', transcript_path: '/t' },
+      ]);
+      yield* sessionStart('a', startInput('c2', 'clear', '/t2'));
+      expect(yield* sql`SELECT claude_session_id, transcript_path FROM sessions`).toEqual([
+        { claude_session_id: 'c2', transcript_path: '/t2' },
+      ]);
     }).pipe(Effect.provide(fake.layer));
   });
 
@@ -493,7 +538,7 @@ const sessionFor = (seat: string, id: string | undefined) =>
     const inbox = yield* Inbox;
     yield* inbox.openSession(seat, 'term');
     if (id !== undefined) {
-      yield* inbox.recordSessionId(seat, id);
+      yield* inbox.recordSession(seat, id, '/t');
     }
     yield* inbox.seatEvent(seat, { _tag: 'Finished', exitCode: 1 });
   });
@@ -739,9 +784,33 @@ describe('down and ps', () => {
       const inbox = yield* Inbox;
       yield* inbox.registerSeat('a@t', { ...seatIn('t'), guidance: 'be kind' });
       yield* inbox.registerSeat('solo', seatIn(undefined));
-      expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind' });
-      expect(yield* seatGuidance('solo')).toEqual({ seat: 'solo', guidance: null });
+      expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind', transcript_path: null });
+      expect(yield* seatGuidance('solo')).toEqual({ seat: 'solo', guidance: null, transcript_path: null });
+      yield* inbox.openSession('a@t', 't7');
+      yield* sessionStart('a@t', startInput('c1', 'startup', '/x.jsonl'));
+      expect(yield* seatGuidance('a@t')).toEqual({ seat: 'a@t', guidance: 'be kind', transcript_path: '/x.jsonl' });
       expect(yield* Effect.flip(seatGuidance('nope'))).toMatchObject({ _tag: 'SeatNotFound', seat: 'nope' });
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('lists a team message log', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a@t', seatIn('t'));
+      yield* inbox.registerSeat('z@u', seatIn('u'));
+      const sent = yield* sendMessage({ from: 'user', to: 'a@t', body: 'hi' });
+      yield* sendMessage({ from: 'user', to: 'z@u', body: 'no' });
+      const { messages } = yield* teamMessages('t');
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        id: Number(sent.id),
+        sender: 'user',
+        recipient: 'a@t',
+        body: 'hi',
+        delivered_at: null,
+      });
+      expect((yield* teamMessages('nope')).messages).toEqual([]);
     }).pipe(Effect.provide(fake.layer));
   });
 

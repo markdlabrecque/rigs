@@ -113,6 +113,9 @@ export type StopReply = typeof StopReply.Type;
 export const SessionStartReply = strictReply(Schema.Record(Schema.String, Schema.Never));
 export type SessionStartReply = typeof SessionStartReply.Type;
 
+/** The sender of mail sent from outside a seat (rig send without RIGS_SEAT, and the rig ui page). */
+export const USER_SENDER = 'user';
+
 export const SendRequest = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
@@ -156,6 +159,22 @@ export const DownResponse = Schema.Struct({
 export type DownResponse = typeof DownResponse.Type;
 
 const MessageStateSchema = Schema.Literals(['queued', 'delivered', 'claimed', 'done']);
+
+/** `GET /teams/:team/messages`: every message to or from the team's seats, oldest first. */
+export const TeamMessagesResponse = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      id: Schema.Number,
+      sender: Schema.String,
+      recipient: Schema.String,
+      body: Schema.String,
+      state: MessageStateSchema,
+      created_at: Schema.Number,
+      delivered_at: Schema.NullOr(Schema.Number),
+    }),
+  ),
+});
+export type TeamMessagesResponse = typeof TeamMessagesResponse.Type;
 
 /** `GET /inbox`: the seat's delivered and claimed mail, oldest first. Queued mail is marked delivered by the call. */
 export const InboxListResponse = Schema.Struct({
@@ -203,7 +222,11 @@ export const PsResponse = Schema.Struct({
 export type PsResponse = typeof PsResponse.Type;
 
 /** A seat's stored guidance; null when the seat has none. */
-export const SeatGuidanceResponse = Schema.Struct({ seat: Schema.String, guidance: Schema.NullOr(Schema.String) });
+export const SeatGuidanceResponse = Schema.Struct({
+  seat: Schema.String,
+  guidance: Schema.NullOr(Schema.String),
+  transcript_path: Schema.NullOr(Schema.String),
+});
 export type SeatGuidanceResponse = typeof SeatGuidanceResponse.Type;
 
 /** The seat is not registered. */
@@ -211,7 +234,11 @@ export class SeatNotFound extends Schema.TaggedError<SeatNotFound>()(
   'SeatNotFound',
   { seat: Schema.String },
   { httpApiStatus: 404 },
-) {}
+) {
+  override get message() {
+    return `no such seat: ${this.seat}`;
+  }
+}
 
 /** `up` needs an account pin, which only the launcher (`RIGS_CLAUDE`) understands. Nothing was started. */
 export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLauncher>()(

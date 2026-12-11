@@ -24,6 +24,7 @@ export const buildGuidance = (options: {
     `- Claim every message you receive: ${options.rigPath} inbox claim <id>`,
     `- Mark a claimed message finished: ${options.rigPath} inbox done <id>`,
     '- A message can arrive more than once; ignore an id you have already handled.',
+    '- Mail from `user` comes from the person watching: answer it in your reply, and do not `rig send` to `user`.',
     '',
     options.roleText,
   ].join('\n');

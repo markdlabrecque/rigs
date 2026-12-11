@@ -14,6 +14,7 @@ import {
   InboxWrongState,
   PsResponse,
   SeatGuidanceResponse,
+  TeamMessagesResponse,
   SeatNotFound,
   UpRequest,
   UpResponse,
@@ -28,7 +29,7 @@ import {
 } from './schemas.ts';
 
 export const MessagesGroup = HttpApiGroup.make('messages').add(
-  HttpApiEndpoint.post('send', '/messages', { payload: SendRequest, success: SendResponse }),
+  HttpApiEndpoint.post('send', '/messages', { payload: SendRequest, success: SendResponse, error: SeatNotFound }),
 );
 
 export const InboxGroup = HttpApiGroup.make('inbox').add(
@@ -84,6 +85,10 @@ export const TeamsGroup = HttpApiGroup.make('teams').add(
     error: AccountNeedsLauncher,
   }),
   HttpApiEndpoint.post('down', '/teams/down', { payload: DownRequest, success: DownResponse }),
+  HttpApiEndpoint.get('messages', '/teams/:team/messages', {
+    params: { team: Schema.String },
+    success: TeamMessagesResponse,
+  }),
 );
 
 export const RigsApi = HttpApi.make('rigs')
