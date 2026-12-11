@@ -1,0 +1,20 @@
+team: default
+seats:
+  - name: lead
+    cwd: ../..
+    guidance: guidance/lead.md
+  - name: planner
+    cwd: ../..
+    guidance: guidance/planner.md
+  - name: test-writer
+    cwd: ../..
+    guidance: guidance/test-writer.md
+  - name: implementer
+    cwd: ../..
+    guidance: guidance/implementer.md
+  - name: reviewer
+    cwd: ../..
+    guidance: guidance/reviewer.md
+  - name: verifier
+    cwd: ../..
+    guidance: guidance/verifier.md
