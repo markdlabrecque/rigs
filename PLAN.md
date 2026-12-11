@@ -163,7 +163,7 @@ The binary is `rig`, the same name as OpenRig's CLI. The collision is accepted.
 | Command | Does |
 |---|---|
 | `rig daemon start` / `stop` | Run the daemon |
-| `rig up <spec>` | Start every seat in a team, nothing more |
+| `rig up <spec> [--cwd <folder>] [--team <name>]` | Start every seat in a team, nothing more; the flags override every seat's cwd and the spec's team |
 | `rig down <team>` | Stop a team's seats |
 | `rig ps` | Seats, their state and their inbox counts |
 | `rig send <seat> <text>` | Queue a message |
