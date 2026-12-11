@@ -504,25 +504,9 @@ in this order.
    Exit: on both platforms, with the daemon down, the app opens, starts the daemon, shows a running team as the
    browser does, and leaves no `rig ui` process behind when it quits; the daemon is still running.
 
-   Spike result (Linux): Tauri 2.13.0 (tauri-build 2.8.0, CLI 2.13.0) with webkit2gtk 2.54.1 on Hyprland 0.56.2
-   (Wayland, native, not XWayland), against a private daemon and a two-seat test team (`claude-router`). The bare
-   window showed the whole page: seat list with live states (saw `idle` and `busy`), a seat's conversation, the
-   message log, the send box and "Mail to you". I used it for about ten minutes: picked the team, opened a seat,
-   sent it a message from the send box and watched the reply arrive on the next poll, scrolled a conversation of
-   about seven turns and the log, and marked mail done. It rendered the same as Chromium on the same page (same
-   fonts and layout, no tearing, flicker or blank frames) and felt as fast: scrolling and typing were smooth, and
-   at idle the app used about 0.5% CPU (about 180 MB app process plus 270 MB web process). No env workaround was
-   needed (`WEBKIT_DISABLE_DMABUF_RENDERER` was not set). Caveats: I had no pointer tool, so the window was driven
-   with the keyboard only (`wtype`), and the conversations were short; the first build got a SIGKILL on a rustc (probably memory
-   pressure; 3.5 GB was free) at the default job count and passed with `CARGO_BUILD_JOBS=4`. Screenshots: `/tmp/rigs-app-spike/window.png`
-   (Tauri) and `/tmp/rigs-app-spike/browser.png` (Chromium, window 63 px narrower because of tiling). Mac: pending
-   the owner (`docs/app.md`).
-
-   Exit check (Linux): passed on 2026-12-11 (Hyprland 0.56.2) with `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-app.ts`
-   after `bun run build` in `packages/app`. Against a private daemon and a two-seat team, with the daemon stopped,
-   the app started it, printed its `rig ui:` line, `/api/seats` listed both seats live, a screenshot of the window
-   was taken, closing the window exited the app with no `rig ui` child left, and the daemon kept running. Mac:
-   pending the owner (`docs/app.md`, "Mac check").
+   Spike (Linux): Tauri 2.13 with webkit2gtk 2.54 on Hyprland (native Wayland) rendered the page the same as
+   Chromium and as fast; no WebKit workaround needed. Mac: pending the owner (`docs/app.md`).
+   Exit check (Linux): passed 2026-12-11 with `scripts/e2e-app.ts`. Mac: pending the owner (`docs/app.md`, Mac check).
 4. **Tray and notifications.** A tray icon that shows when anything needs the person, with a menu to open the window,
    jump to what needs them, and quit. Closing the window keeps the app in the tray. A native notification when a
    seat becomes `blocked` or `dead`, and when mail to the person arrives, once each; clicking it opens that seat or
