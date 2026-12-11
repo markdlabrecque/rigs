@@ -189,9 +189,8 @@ export const resumeSeat = Effect.fn('handlers.resumeSeat')(function* (
   row: SeatRow,
   team: string,
   sessionId: string,
-  fallbackCwd?: string,
+  cwd: string,
 ) {
-  const cwd = row.cwd ?? fallbackCwd ?? '';
   const started = yield* startSeat({
     seat: row.name,
     cwd,
@@ -211,12 +210,22 @@ export const resumeSeat = Effect.fn('handlers.resumeSeat')(function* (
 export const restoreSeats = Effect.fn('handlers.restoreSeats')(function* () {
   const inbox = yield* Inbox;
   const config = yield* LaunchConfig;
-  for (const row of yield* inbox.seats()) {
-    if (row.state !== 'dead' || row.team === null) {
+  for (const snapshot of yield* inbox.seats()) {
+    if (snapshot.state !== 'dead' || snapshot.team === null) {
       continue;
     }
-    const team = row.team;
+    const name = snapshot.name;
     yield* Effect.gen(function* () {
+      // Re-read: earlier resumes can take minutes, and a rig up may have resumed this seat meanwhile.
+      const row = yield* inbox.seat(name);
+      if (row === undefined || row.state !== 'dead' || row.team === null) {
+        return;
+      }
+      const team = row.team;
+      if (row.cwd === null) {
+        yield* Effect.logWarning(`not resuming ${row.name}: it has no stored cwd`);
+        return;
+      }
       const sessionId = yield* inbox.resumeSessionId(row.name);
       if (sessionId === undefined) {
         return;
@@ -225,13 +234,13 @@ export const restoreSeats = Effect.fn('handlers.restoreSeats')(function* () {
         yield* Effect.logWarning(`not resuming ${row.name}: its account pin needs RIGS_CLAUDE to be set`);
         return;
       }
-      const resumed = yield* resumeSeat(row, team, sessionId);
+      const resumed = yield* resumeSeat(row, team, sessionId, row.cwd);
       if (resumed.state === 'dead') {
         yield* Effect.logWarning(`resume of ${row.name} ended dead; it stays dead until rig up`);
         return;
       }
       yield* Effect.logInfo(`resumed ${row.name} (${resumed.state})`);
-    }).pipe(Effect.catchCause((cause) => Effect.logWarning(`could not resume ${row.name}`, cause)));
+    }).pipe(Effect.catchCause((cause) => Effect.logWarning(`could not resume ${name}`, cause)));
   }
 });
 
@@ -317,7 +326,7 @@ export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
     }
     if (seat.resume !== undefined) {
       const { row, sessionId } = seat.resume;
-      const resumed = yield* resumeSeat(row, spec.team, sessionId, seat.cwd);
+      const resumed = yield* resumeSeat(row, spec.team, sessionId, row.cwd ?? seat.cwd);
       const cwd = resumed.cwd;
       if (resumed.state !== 'dead') {
         seats.push({ seat: resumed.seat, state: resumed.state, cwd, outcome: 'resumed' as const });
