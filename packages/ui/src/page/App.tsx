@@ -1,7 +1,7 @@
 import { Schema } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatResponse } from '../api.ts';
+import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatResponse, UserMailResponse } from '../api.ts';
 import { seatNotice, sendNote } from './notice.ts';
 import type { SeatState } from './notice.ts';
 import { runningTeams } from './teams.ts';
@@ -162,6 +162,45 @@ const MessageLog = (props: { readonly team: string }) => {
   );
 };
 
+const UserMail = () => {
+  const { data, error } = usePoll('/api/user/messages', UserMailResponse);
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const markDone = async (id: number) => {
+    try {
+      const response = await fetch(`/api/user/messages/${id}/done`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      if (!response.ok) {
+        const json: unknown = await response.json().catch(() => undefined);
+        const reason = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }))(json);
+        throw new Error(reason._tag === 'Some' ? reason.value.error : `HTTP ${response.status}`);
+      }
+      setFailure(undefined);
+    } catch (error_) {
+      setFailure(error_ instanceof Error ? error_.message : String(error_));
+    }
+  };
+  return (
+    <section className="log">
+      <h2>Mail to you</h2>
+      {error === undefined ? null : <div className="error">{error}</div>}
+      {failure === undefined ? null : <div className="error">{failure}</div>}
+      {data?.messages.length === 0 ? <p>No mail.</p> : null}
+      {data?.messages.map((message) => (
+        <div className="msg" key={message.id}>
+          <small>From {message.sender}</small>
+          {message.body}
+          <button type="button" className="done" onClick={() => void markDone(message.id)}>
+            Done
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+};
+
 export const App = () => {
   const seats = usePoll('/api/seats', SeatsResponse);
   const [team, setTeam] = useState<string | null>(null);
@@ -177,6 +216,7 @@ export const App = () => {
       </header>
       {seats.error === undefined ? null : <div className="error">{seats.error}</div>}
       <main>
+        <UserMail />
         <Picker
           title="Teams"
           items={teams.map((id) => ({ id }))}

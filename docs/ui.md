@@ -9,6 +9,12 @@ rig ui
 # rig ui: http://127.0.0.1:7420
 ```
 
+## Mail to you
+
+The page always shows a "Mail to you" section, whichever team is picked. It lists the open mail that seats sent
+to `user` (`rig send user ...`), with each sender and body. Press Done on a message to mark it done; it leaves
+the list on the next poll. Done mail is not shown.
+
 ## Port
 
 The port comes from `RIGS_UI_PORT` (default 7420):
@@ -41,5 +47,6 @@ Stop publishing with `tailscale serve reset`.
 3. On another device on the tailnet, open the URL from `tailscale serve status`.
 4. You should see the team and its seats, with states that update. Open a seat, type a message in its
    box and press Send. The message shows in the log from `user`, and the seat's reply shows in its conversation.
+5. Ask a seat to run `rig send user hello`. The message appears under "Mail to you"; press Done and it goes away.
 
 `bun scripts/e2e-ui.ts` checks the server itself against real seats; the tailscale step stays manual.

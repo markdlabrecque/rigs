@@ -123,3 +123,7 @@ li button.seat-dead,
   padding: 0.4rem 0.6rem;
   margin-bottom: 0.5rem;
 }
+.msg .done {
+  display: block;
+  margin-top: 0.3rem;
+}
