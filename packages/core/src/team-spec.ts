@@ -56,11 +56,18 @@ export class TeamSpecError extends Data.TaggedError('TeamSpecError')<{ readonly 
 
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** Command-line overrides for a team spec's team and every seat's cwd. */
+export interface TeamSpecOverrides {
+  readonly cwd?: string | undefined;
+  readonly team?: string | undefined;
+}
+
 /**
  * Reads a team spec file. Relative `cwd` and `guidance` paths are resolved against the spec's folder, and every
- * guidance file must exist.
+ * guidance file must exist. `overrides.cwd` replaces every seat's cwd and is resolved against the current folder,
+ * not the spec's folder; `overrides.team` replaces the team; the result is validated like the file.
  */
-export const loadTeamSpec = (path: string): Effect.Effect<TeamSpec, TeamSpecError> =>
+export const loadTeamSpec = (path: string, overrides: TeamSpecOverrides = {}): Effect.Effect<TeamSpec, TeamSpecError> =>
   Effect.gen(function* () {
     const specPath = resolve(path);
     const text = yield* Effect.try({
@@ -71,13 +78,13 @@ export const loadTeamSpec = (path: string): Effect.Effect<TeamSpec, TeamSpecErro
       try: () => Bun.YAML.parse(text),
       catch: (e) => new TeamSpecError({ message: `invalid YAML in ${specPath}: ${errorMessage(e)}` }),
     });
-    const spec = yield* Schema.decodeUnknownEffect(TeamSpec)(raw).pipe(
+    const decoded = yield* Schema.decodeUnknownEffect(TeamSpec)(raw).pipe(
       Effect.mapError((e) => new TeamSpecError({ message: errorMessage(e) })),
     );
     const base = dirname(specPath);
-    const seats = spec.seats.map((seat) => ({
+    const seats = decoded.seats.map((seat) => ({
       ...seat,
-      cwd: resolve(base, seat.cwd),
+      cwd: overrides.cwd === undefined ? resolve(base, seat.cwd) : resolve(overrides.cwd),
       guidance: resolve(base, seat.guidance),
     }));
     for (const seat of seats) {
@@ -85,5 +92,10 @@ export const loadTeamSpec = (path: string): Effect.Effect<TeamSpec, TeamSpecErro
         return yield* new TeamSpecError({ message: `guidance file not found: ${seat.guidance}` });
       }
     }
-    return { ...spec, seats };
+    const spec = yield* Schema.decodeUnknownEffect(TeamSpec)({
+      ...decoded,
+      team: overrides.team ?? decoded.team,
+      seats,
+    }).pipe(Effect.mapError((e) => new TeamSpecError({ message: errorMessage(e) })));
+    return spec;
   });
