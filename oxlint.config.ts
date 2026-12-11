@@ -11,6 +11,7 @@ export default defineConfig({
     '.turbo/**',
     'packages/app/src-tauri/target/**',
     'packages/app/src-tauri/gen/**',
+    'packages/app/src-tauri/binaries/**',
   ],
   rules: {
     // A `default` branch must not stand in for missing union members: a new seat or message state should
