@@ -9,7 +9,7 @@ import { Inbox, InboxMigrations } from '@rigs/core';
 import type { SeatEvent } from '@rigs/core';
 
 import { DOORBELL_LINE, SeatFollower } from './events.ts';
-import { sessionStart, startSeat } from './handlers.ts';
+import { down, restoreSeats, sessionStart, startSeat } from './handlers.ts';
 import { HostError, TerminalHost } from './host/index.ts';
 import type { SeatStatus } from './host/index.ts';
 import { LaunchConfig } from './runtime/claude-code.ts';
@@ -22,9 +22,16 @@ const makeHost = (
   later: Map<string, Stream.Stream<SeatEvent>>,
   hcStatus: { value: string } = { value: 'working' },
   sent: Array<string> = [],
+  launches: Array<{ seat: string; cwd: string; argv: ReadonlyArray<string> }> = [],
+  afterLaunch: Fate = 'live',
 ) =>
   TerminalHost.of({
-    launch: () => Effect.succeed({ terminal: 't1' }),
+    launch: (request) =>
+      Effect.sync(() => {
+        launches.push({ seat: request.seat, cwd: request.cwd, argv: request.argv });
+        fates.set(request.seat, afterLaunch);
+        return { terminal: 't1' };
+      }),
     send: (_seat, text) => Effect.sync(() => void sent.push(text)),
     status: (seat): Effect.Effect<SeatStatus, HostError> => {
       const fate = fates.get(seat);
@@ -43,7 +50,11 @@ const makeHost = (
     kill: () => Effect.void,
   });
 
-const daemonLayer = (file: string, host: TerminalHost['Service']) =>
+const daemonLayer = (
+  file: string,
+  host: TerminalHost['Service'],
+  env: Readonly<Record<string, string | undefined>> = {},
+) =>
   SeatFollower.layer.pipe(
     Layer.provideMerge(Layer.succeed(TerminalHost, host)),
     Layer.provideMerge(
@@ -51,7 +62,7 @@ const daemonLayer = (file: string, host: TerminalHost['Service']) =>
         settingsFile: '/s.json',
         socket: '/r.sock',
         rigPath: '/bin/rig',
-        env: {},
+        env,
         settleTimeoutMillis: 0,
       }),
     ),
@@ -214,6 +225,144 @@ describe('reconcile of a seat still busy', () => {
         Effect.sync(() => {
           expect(state).toBe('busy');
           expect(sent).toEqual([]);
+        }),
+      ),
+    ),
+  );
+});
+
+interface RestoreOptions {
+  readonly fate: Fate;
+  readonly stopped?: boolean;
+  readonly account?: 'work' | 'personal';
+  readonly launcher?: boolean;
+  readonly failResume?: boolean;
+  readonly mail?: boolean;
+}
+
+/** Runs a daemon that started seat `a@t`, then a restarted daemon that reconciles and restores seats. */
+const restore = (options: RestoreOptions) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rigs-restart-'));
+  const file = join(dir, 'rigs.db');
+  const fates = new Map<string, Fate>([['a@t', 'live']]);
+  const hcStatus = { value: 'working' };
+  const sent: Array<string> = [];
+  const launches: Array<{ seat: string; cwd: string; argv: ReadonlyArray<string> }> = [];
+  const later = new Map<string, Stream.Stream<SeatEvent>>();
+  const host = makeHost(fates, later, hcStatus, sent, launches);
+  const env = options.launcher === false ? {} : { RIGS_CLAUDE: '/bin/launcher' };
+  return Effect.gen(function* () {
+    yield* Effect.gen(function* () {
+      yield* startSeat({ seat: 'a@t', cwd: '/w', team: 't', account: options.account, guidance: 'be a' });
+      yield* sessionStart('a@t', {
+        session_id: 'claude-1',
+        transcript_path: '/t',
+        cwd: '/w',
+        hook_event_name: 'SessionStart',
+        source: 'startup',
+      });
+      if (options.stopped === true) {
+        yield* down({ team: 't' });
+      }
+      if (options.mail === true) {
+        const inbox = yield* Inbox;
+        yield* inbox.send('a@t', 'b@t', 'hello');
+      }
+    }).pipe(Effect.provide(Layer.fresh(daemonLayer(file, host, env))));
+    fates.set('a@t', options.fate);
+    hcStatus.value = options.mail === true ? 'idle' : 'working';
+    launches.length = 0;
+    if (options.failResume === true) {
+      later.set('a@t', Stream.make<Array<SeatEvent>>({ _tag: 'Finished', exitCode: 1 }));
+    }
+    sent.length = 0;
+    return yield* Effect.gen(function* () {
+      const follower = yield* SeatFollower;
+      yield* follower.reconcile;
+      yield* restoreSeats();
+      yield* Effect.sleep('50 millis');
+      const { seats } = yield* snapshot;
+      return { state: seats[0]?.state, launches, sent };
+    }).pipe(Effect.provide(Layer.fresh(daemonLayer(file, host, env))));
+  }).pipe(Effect.ensuring(Effect.sync(() => rmSync(dir, { recursive: true, force: true }))));
+};
+
+describe('restoring seats on start', () => {
+  it.live('resumes a seat that is gone, with its stored cwd, account and guidance', () =>
+    restore({ fate: 'gone', account: 'work' }).pipe(
+      Effect.tap(({ state, launches }) =>
+        Effect.sync(() => {
+          expect(launches).toHaveLength(1);
+          expect(launches[0]?.cwd).toBe('/w');
+          expect(launches[0]?.argv).toEqual(
+            expect.arrayContaining(['/bin/launcher', '--work', '--resume', 'claude-1', 'be a']),
+          );
+          expect(state).not.toBe('dead');
+        }),
+      ),
+    ),
+  );
+
+  it.live('resumes a seat that finished earlier', () =>
+    restore({ fate: 'finished' }).pipe(
+      Effect.tap(({ launches }) =>
+        Effect.sync(() => {
+          expect(launches).toHaveLength(1);
+          expect(launches[0]?.argv).toEqual(expect.arrayContaining(['--resume', 'claude-1']));
+        }),
+      ),
+    ),
+  );
+
+  it.live('leaves a seat stopped by rig down dead', () =>
+    restore({ fate: 'gone', stopped: true }).pipe(
+      Effect.tap(({ state, launches }) =>
+        Effect.sync(() => {
+          expect(launches).toEqual([]);
+          expect(state).toBe('dead');
+        }),
+      ),
+    ),
+  );
+
+  it.live('follows a live seat without launching it again', () =>
+    restore({ fate: 'live' }).pipe(
+      Effect.tap(({ state, launches }) =>
+        Effect.sync(() => {
+          expect(launches).toEqual([]);
+          expect(state).toBe('busy');
+        }),
+      ),
+    ),
+  );
+
+  it.live('leaves a pinned seat dead when there is no launcher', () =>
+    restore({ fate: 'gone', account: 'work', launcher: false }).pipe(
+      Effect.tap(({ state, launches }) =>
+        Effect.sync(() => {
+          expect(launches).toEqual([]);
+          expect(state).toBe('dead');
+        }),
+      ),
+    ),
+  );
+
+  it.live('leaves a seat dead when its resume ends dead', () =>
+    restore({ fate: 'gone', failResume: true }).pipe(
+      Effect.tap(({ state, launches }) =>
+        Effect.sync(() => {
+          expect(launches).toHaveLength(1);
+          expect(state).toBe('dead');
+        }),
+      ),
+    ),
+  );
+
+  it.live('rings the doorbell for mail queued for a restored seat', () =>
+    restore({ fate: 'gone', mail: true }).pipe(
+      Effect.tap(({ sent }) =>
+        Effect.sync(() => {
+          expect(sent).toEqual([DOORBELL_LINE]);
         }),
       ),
     ),

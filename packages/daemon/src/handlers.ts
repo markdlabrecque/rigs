@@ -181,6 +181,69 @@ export const startSeat = Effect.fn('handlers.startSeat')(function* (request: Sta
   return { seat: request.seat, state: state ?? ('idle' as const) };
 });
 
+/**
+ * Starts a dead seat again with `--resume <sessionId>` using its stored cwd (or the fallback), account and guidance.
+ * Returns the settled start result plus the cwd used.
+ */
+export const resumeSeat = Effect.fn('handlers.resumeSeat')(function* (
+  row: SeatRow,
+  team: string,
+  sessionId: string,
+  cwd: string,
+) {
+  const started = yield* startSeat({
+    seat: row.name,
+    cwd,
+    team,
+    account: row.account ?? undefined,
+    guidance: row.guidance ?? '',
+    sessionId,
+  });
+  return { ...started, cwd };
+});
+
+/**
+ * Resumes every dead seat of a team whose latest session has a Claude session id and was not stopped by `rig down`.
+ * A pinned seat without the launcher is skipped with a warning; a resume that ends dead is left dead. One seat's
+ * failure never stops the rest.
+ */
+export const restoreSeats = Effect.fn('handlers.restoreSeats')(function* () {
+  const inbox = yield* Inbox;
+  const config = yield* LaunchConfig;
+  for (const snapshot of yield* inbox.seats()) {
+    if (snapshot.state !== 'dead' || snapshot.team === null) {
+      continue;
+    }
+    const name = snapshot.name;
+    yield* Effect.gen(function* () {
+      // Re-read: earlier resumes can take minutes, and a rig up may have resumed this seat meanwhile.
+      const row = yield* inbox.seat(name);
+      if (row === undefined || row.state !== 'dead' || row.team === null) {
+        return;
+      }
+      const team = row.team;
+      if (row.cwd === null) {
+        yield* Effect.logWarning(`not resuming ${row.name}: it has no stored cwd`);
+        return;
+      }
+      const sessionId = yield* inbox.resumeSessionId(row.name);
+      if (sessionId === undefined) {
+        return;
+      }
+      if (row.account !== null && config.env['RIGS_CLAUDE'] === undefined) {
+        yield* Effect.logWarning(`not resuming ${row.name}: its account pin needs RIGS_CLAUDE to be set`);
+        return;
+      }
+      const resumed = yield* resumeSeat(row, team, sessionId, row.cwd);
+      if (resumed.state === 'dead') {
+        yield* Effect.logWarning(`resume of ${row.name} ended dead; it stays dead until rig up`);
+        return;
+      }
+      yield* Effect.logInfo(`resumed ${row.name} (${resumed.state})`);
+    }).pipe(Effect.catchCause((cause) => Effect.logWarning(`could not resume ${name}`, cause)));
+  }
+});
+
 interface PlannedSeat {
   readonly address: string;
   readonly cwd: string;
@@ -263,15 +326,8 @@ export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
     }
     if (seat.resume !== undefined) {
       const { row, sessionId } = seat.resume;
-      const cwd = row.cwd ?? seat.cwd;
-      const resumed = yield* startSeat({
-        seat: seat.address,
-        cwd,
-        team: spec.team,
-        account: row.account ?? undefined,
-        guidance: row.guidance ?? '',
-        sessionId,
-      });
+      const resumed = yield* resumeSeat(row, spec.team, sessionId, row.cwd ?? seat.cwd);
+      const cwd = resumed.cwd;
       if (resumed.state !== 'dead') {
         seats.push({ seat: resumed.seat, state: resumed.state, cwd, outcome: 'resumed' as const });
         continue;
