@@ -113,6 +113,9 @@ export type StopReply = typeof StopReply.Type;
 export const SessionStartReply = strictReply(Schema.Record(Schema.String, Schema.Never));
 export type SessionStartReply = typeof SessionStartReply.Type;
 
+/** The sender of mail sent from outside a seat (rig send without RIGS_SEAT, and the rig ui page). */
+export const USER_SENDER = 'user';
+
 export const SendRequest = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
@@ -231,7 +234,11 @@ export class SeatNotFound extends Schema.TaggedError<SeatNotFound>()(
   'SeatNotFound',
   { seat: Schema.String },
   { httpApiStatus: 404 },
-) {}
+) {
+  override get message() {
+    return `no such seat: ${this.seat}`;
+  }
+}
 
 /** `up` needs an account pin, which only the launcher (`RIGS_CLAUDE`) understands. Nothing was started. */
 export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLauncher>()(

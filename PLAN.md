@@ -460,8 +460,9 @@ plan; slice B depends on slice A.
 `scripts/e2e-lib.ts`; not run by `bun run check` or CI). It starts a two-seat team and `rig ui` on a free port, and
 checks that `/` returns HTML, `/api/seats` shows both seats with states that change as they work, one seat's mail
 to the other is listed by `/api/teams/<team>/messages`, and the receiver's `/api/seats/<seat>/conversation`
-includes its reply (a marker only the message can produce). The tailscale check stays manual
-(see `docs/ui.md`).
+includes its reply (a marker only the message can produce). The script also covers slice B's send: it then sends
+to an idle seat through `POST /api/seats/<seat>/messages` and finds its reply in the conversation. The tailscale
+check stays manual (see `docs/ui.md`).
 
 Out of phase 5: logins, multi-user and remote access beyond `tailscale serve`; starting and stopping teams or
 editing specs from the page; live streaming; replacing the terminal; the Herdr fallback host and the `terminal`

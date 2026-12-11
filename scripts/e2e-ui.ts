@@ -14,10 +14,14 @@
  *   2. `/api/seats` lists both seats, and their states change while they work (busy, then idle again),
  *   3. one seat mails the other and `/api/teams/<team>/messages` lists that message,
  *   4. the receiving seat's `/api/seats/<seat>/conversation` includes its reply, carrying a marker only the
- *      message can produce.
+ *      message can produce,
+ *   5. with both seats idle, a POST to `/api/seats/<seat>/messages` (the page's send box) is listed in the team log
+ *      from `user`, wakes the seat (it shows busy or waking), and the seat's reply, carrying a fresh marker,
+ *      appears in its conversation; both seats are idle at the end.
  */
 import { Schema } from 'effect';
 
+import { SendResponse } from '../packages/api/src/schemas.ts';
 import { hcName } from '../packages/core/src/seat.ts';
 import { ConversationResponse, MessagesResponse, SeatsResponse } from '../packages/ui/src/api.ts';
 import { log, makeHarness } from './e2e-lib.ts';
@@ -44,6 +48,18 @@ const getJson = async <A, I>(base: string, path: string, schema: Schema.Codec<A,
   const response = await fetch(`${base}${path}`);
   if (!response.ok) {
     throw new Error(`GET ${path} returned ${response.status}`);
+  }
+  return Schema.decodeUnknownSync(schema)(await response.json());
+};
+
+const postJson = async <A, I>(base: string, path: string, body: unknown, schema: Schema.Codec<A, I>): Promise<A> => {
+  const response = await fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(`POST ${path} returned ${response.status}`);
   }
   return Schema.decodeUnknownSync(schema)(await response.json());
 };
@@ -122,8 +138,9 @@ await h.main(async () => {
     body.entries.some((e) => e.kind === 'assistant' && e.text.includes(reply));
   await h
     .until(`${seatB}'s reply ${reply} in its conversation`, 180_000, async () => {
-      const body = await getJson(base, conversationPath, ConversationResponse);
-      return hasReply(body) ? body : undefined;
+      // The conversation can answer 502 while the seat is mid-turn; keep polling.
+      const body = await getJson(base, conversationPath, ConversationResponse).catch(() => undefined);
+      return body !== undefined && hasReply(body) ? body : undefined;
     })
     .then(() => h.check(true, `${seatB}'s conversation includes its reply`))
     .catch(async (error: unknown) => {
@@ -138,5 +155,48 @@ await h.main(async () => {
     final.get(seatA) === 'idle' && final.get(seatB) === 'idle',
     `/api/seats shows both seats idle again (${[...final].map(([s, v]) => `${s}=${v}`).join(', ')})`,
   );
+
+  // Slice B: send through the page's route to an idle seat; the doorbell wakes it and its reply shows up.
+  await h.waitReady(seatB);
+  const marker2 = `UI${rand()}`;
+  const reply2 = `REPLY2-${marker2}`;
+  const sendResult = await postJson(
+    base,
+    `/api/seats/${encodeURIComponent(seatB)}/messages`,
+    { body: `Reply with one line and nothing else: the text REPLY2- immediately followed by ${marker2}` },
+    SendResponse,
+  );
+  h.check(sendResult.id.length > 0, `POST /api/seats/${seatB}/messages returns a SendResponse (${sendResult.state})`);
+
+  const userLogged = await h.until(`the user's message to ${seatB} in the team log`, 60_000, async () => {
+    const body = await getJson(base, `/api/teams/${team}/messages`, MessagesResponse);
+    return body.messages.find((m) => m.sender === 'user' && m.recipient === seatB && m.body.includes(marker2));
+  });
+  h.check(userLogged !== undefined, `the team log lists the message from user to ${seatB}`);
+
+  const woke = await h
+    .until(`${seatB} to leave idle in /api/seats`, 60_000, async () => {
+      const state = statesOf(await seatsNow(base)).get(seatB);
+      return state === 'busy' || state === 'waking' ? true : undefined;
+    })
+    .catch(() => false);
+  h.check(woke === true, `/api/seats shows ${seatB} busy or waking after the send`);
+
+  await h
+    .until(`${seatB}'s reply ${reply2} in its conversation`, 180_000, async () => {
+      // The conversation can answer 502 while the seat is mid-turn; keep polling.
+      const body = await getJson(base, conversationPath, ConversationResponse).catch(() => undefined);
+      return body?.entries.some((e) => e.kind === 'assistant' && e.text.includes(reply2)) === true ? body : undefined;
+    })
+    .then(() => h.check(true, `${seatB}'s conversation includes the reply to the page's message`))
+    .catch(async (error: unknown) => {
+      log(`pane at timeout:\n${await h.readPane(hcName(seatB))}`);
+      throw error;
+    });
+
+  await h.waitReady(seatA);
+  await h.waitReady(seatB);
+  const end = statesOf(await seatsNow(base));
+  h.check(end.get(seatA) === 'idle' && end.get(seatB) === 'idle', '/api/seats shows both seats idle at the end');
   ui.kill();
 });

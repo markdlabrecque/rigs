@@ -1,4 +1,4 @@
-import { resolveSocketPath } from '@rigs/api/schemas';
+import { resolveSocketPath, USER_SENDER } from '@rigs/api/schemas';
 import { Effect } from 'effect';
 
 import { makeClient, withDaemon } from '@rigs/api/client';
@@ -24,10 +24,19 @@ export const send = async (args: ReadonlyArray<string>, env: Readonly<Record<str
     return 2;
   }
   const socket = resolveSocketPath(env);
-  const from = env['RIGS_SEAT'] ?? 'user';
+  const from = env['RIGS_SEAT'] ?? USER_SENDER;
   try {
-    process.stdout.write(`${await Effect.runPromise(sendMessage(socket, from, seat, words.join(' ')))}\n`);
-    return 0;
+    const outcome = await Effect.runPromise(
+      sendMessage(socket, from, seat, words.join(' ')).pipe(
+        Effect.map((line) => ({ out: `${line}\n`, err: '', code: 0 })),
+        Effect.catchTag('SeatNotFound', (e) =>
+          Effect.succeed({ out: '', err: `rig: send failed: ${e.message}\n`, code: 1 }),
+        ),
+      ),
+    );
+    process.stdout.write(outcome.out);
+    process.stderr.write(outcome.err);
+    return outcome.code;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     process.stderr.write(`rig: send failed (daemon socket ${socket}): ${reason}\n`);

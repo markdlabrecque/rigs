@@ -88,3 +88,20 @@ li button[aria-pressed='true'] {
 .log {
   grid-column: 1 / -1;
 }
+.send {
+  margin-top: 0.5rem;
+}
+.send label {
+  display: block;
+}
+.send textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  margin: 0.2rem 0 0.4rem;
+}
+.send .note {
+  color: #370;
+  margin-top: 0.3rem;
+}

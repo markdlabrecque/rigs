@@ -29,7 +29,7 @@ import {
 } from './schemas.ts';
 
 export const MessagesGroup = HttpApiGroup.make('messages').add(
-  HttpApiEndpoint.post('send', '/messages', { payload: SendRequest, success: SendResponse }),
+  HttpApiEndpoint.post('send', '/messages', { payload: SendRequest, success: SendResponse, error: SeatNotFound }),
 );
 
 export const InboxGroup = HttpApiGroup.make('inbox').add(

@@ -1,4 +1,4 @@
-import { PsResponse, TeamMessagesResponse } from '@rigs/api/schemas';
+import { PsResponse, SendResponse, TeamMessagesResponse } from '@rigs/api/schemas';
 import { Schema } from 'effect';
 
 /** One entry of a seat's conversation, as `readTranscript` returns it. */
@@ -27,6 +27,15 @@ export type ConversationResponse = typeof ConversationResponse.Type;
 
 /** `GET /api/teams/:team/messages`: the daemon's team message log. */
 export const MessagesResponse = TeamMessagesResponse;
+
+/** `POST /api/seats/:seat/messages`: the text to send to the seat as `user`; empty or whitespace-only text is refused. */
+export const SendToSeatRequest = Schema.Struct({
+  body: Schema.String.check(Schema.makeFilter((text) => text.trim() !== '' || 'body must not be empty')),
+});
+export type SendToSeatRequest = typeof SendToSeatRequest.Type;
+
+/** `POST /api/seats/:seat/messages`: the daemon's send response. */
+export const SendToSeatResponse = SendResponse;
 
 /** Body of any failed route. */
 export const ErrorResponse = Schema.Struct({ error: Schema.String });
