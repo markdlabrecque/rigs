@@ -11,7 +11,7 @@ import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@rigs/api/
 import { Inbox, InboxMigrations } from '@rigs/core';
 
 import { DEFAULT_REDELIVERY_TIMEOUT, DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
-import { HandlersLive } from './handlers.ts';
+import { HandlersLive, restoreSeats } from './handlers.ts';
 import { HcTerminalHost, hcSocketPath } from './host/index.ts';
 import { LaunchConfig } from './runtime/claude-code.ts';
 import { writeHookSettings } from './settings.ts';
@@ -57,6 +57,8 @@ const ReconcileLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const follower = yield* SeatFollower;
     yield* follower.reconcile;
+    // Runs in the background so the socket opens at once and `rig daemon start`'s 10 s wait is met.
+    yield* Effect.forkScoped(restoreSeats());
   }),
 ).pipe(Layer.provideMerge(FollowerLive));
 

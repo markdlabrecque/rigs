@@ -495,6 +495,9 @@ in this order.
    `rig down`) are resumed as `rig up` resumes them today, without a person running `rig up`.
    Exit: stop hc's core and the daemon with a two-seat team running; `rig daemon start` brings both seats back with
    their conversations, and mail queued while they were down arrives.
+   End-to-end check: `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-autorestore.ts` (shared setup in
+   `scripts/e2e-lib.ts`; not run by `bun run check` or CI). Also checks that a team taken down with `rig down`
+   stays dead after a daemon start.
 3. **A window of its own.** Start with a spike: the phase 5 page in a bare Tauri window on Hyprland (Wayland) and on
    Mac. If WebKitGTK renders it badly or slowly on Wayland, stop and decide before going on (Electrobun or Electron
    are the fallbacks). Then the app with the `rig ui` sidecar and the daemon start above.
