@@ -517,6 +517,12 @@ in this order.
    pressure; 3.5 GB was free) at the default job count and passed with `CARGO_BUILD_JOBS=4`. Screenshots: `/tmp/rigs-app-spike/window.png`
    (Tauri) and `/tmp/rigs-app-spike/browser.png` (Chromium, window 63 px narrower because of tiling). Mac: pending
    the owner (`docs/app.md`).
+
+   Exit check (Linux): passed on 2026-12-11 (Hyprland 0.56.2) with `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-app.ts`
+   after `bun run build` in `packages/app`. Against a private daemon and a two-seat team, with the daemon stopped,
+   the app started it, printed its `rig ui:` line, `/api/seats` listed both seats live, a screenshot of the window
+   was taken, closing the window exited the app with no `rig ui` child left, and the daemon kept running. Mac:
+   pending the owner (`docs/app.md`, "Mac check").
 4. **Tray and notifications.** A tray icon that shows when anything needs the person, with a menu to open the window,
    jump to what needs them, and quit. Closing the window keeps the app in the tray. A native notification when a
    seat becomes `blocked` or `dead`, and when mail to the person arrives, once each; clicking it opens that seat or
