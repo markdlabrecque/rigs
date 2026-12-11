@@ -503,6 +503,10 @@ in this order.
    are the fallbacks). Then the app with the `rig ui` sidecar and the daemon start above.
    Exit: on both platforms, with the daemon down, the app opens, starts the daemon, shows a running team as the
    browser does, and leaves no `rig ui` process behind when it quits; the daemon is still running.
+
+   Spike (Linux): Tauri 2.13 with webkit2gtk 2.54 on Hyprland (native Wayland) rendered the page the same as
+   Chromium and as fast; no WebKit workaround needed. Mac: pending the owner (`docs/app.md`).
+   Exit check (Linux): passed 2026-12-11 with `scripts/e2e-app.ts`. Mac: pending the owner (`docs/app.md`, Mac check).
 4. **Tray and notifications.** A tray icon that shows when anything needs the person, with a menu to open the window,
    jump to what needs them, and quit. Closing the window keeps the app in the tray. A native notification when a
    seat becomes `blocked` or `dead`, and when mail to the person arrives, once each; clicking it opens that seat or
