@@ -40,6 +40,20 @@ const prepare = (inbox: Inbox['Service'], state: 'busy' | 'waking' | 'blocked' |
 const states = (inbox: Inbox['Service'], seat: string) => inbox.messageCounts().pipe(Effect.map((c) => c[seat]));
 
 describe('Inbox', () => {
+  it.effect('accepts mail to user with no seat row and walks it through the states', () =>
+    Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      const sql = yield* SqlClient.SqlClient;
+      const sent = yield* inbox.send('user', 'a', 'hello');
+      expect(sent.action).toEqual({ _tag: 'Hold', reason: 'person' });
+      expect(yield* sql`SELECT name FROM seats`).toEqual([]);
+      const mail = yield* inbox.listMail('user');
+      expect(mail.map((m) => [m.id, m.state])).toEqual([[sent.id, 'delivered']]);
+      expect((yield* inbox.claim('user', sent.id)).state).toBe('claimed');
+      expect((yield* inbox.done('user', sent.id)).state).toBe('done');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('registers a seat as busy, holds mail, and rings on the first turn end', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;

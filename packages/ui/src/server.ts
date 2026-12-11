@@ -1,7 +1,15 @@
 import { makeClient, withDaemon } from '@rigs/api/client';
 import { USER_SENDER } from '@rigs/api/schemas';
 import { Effect, Schema } from 'effect';
-import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatRequest, SendToSeatResponse } from './api.ts';
+import {
+  ConversationResponse,
+  MarkDoneResponse,
+  MessagesResponse,
+  SeatsResponse,
+  SendToSeatRequest,
+  SendToSeatResponse,
+  UserMailResponse,
+} from './api.ts';
 import indexHtml from './page/index.html';
 import { readTranscript } from './transcript.ts';
 
@@ -70,7 +78,10 @@ const relay = async <A, I>(
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     const tag = typeof error === 'object' && error !== null && '_tag' in error ? error._tag : undefined;
-    return errorResponse(tag === 'SeatNotFound' ? 404 : 502, reason === '' ? 'daemon request failed' : reason);
+    return errorResponse(
+      tag === 'SeatNotFound' || tag === 'InboxMessageNotFound' ? 404 : 502,
+      reason === '' ? 'daemon request failed' : reason,
+    );
   }
 };
 
@@ -97,6 +108,32 @@ export const serveUi = (options: { socket: string; port: number }) => {
       '/api/teams/:team/messages': (req) => {
         const team = decodeParam(req.params.team);
         return relay(socket, MessagesResponse, (client) => client.teams.messages({ params: { team } }));
+      },
+      '/api/user/messages': () =>
+        relay(socket, UserMailResponse, (client) => client.inbox.list({ query: { seat: USER_SENDER } })),
+      '/api/user/messages/:id/done': {
+        POST: (req) => {
+          const refused = checkRequest(req);
+          if (refused !== undefined) {
+            return refused;
+          }
+          if (!/^\d+$/.test(req.params.id)) {
+            return errorResponse(400, 'id must be an integer');
+          }
+          const id = Number.parseInt(req.params.id, 10);
+          return relay(socket, MarkDoneResponse, (client) =>
+            Effect.gen(function* () {
+              yield* client.inbox
+                .claim({ payload: { seat: USER_SENDER, id } })
+                .pipe(
+                  Effect.catchTag('InboxWrongState', (wrong) =>
+                    wrong.state === 'claimed' ? Effect.void : Effect.fail(wrong),
+                  ),
+                );
+              return yield* client.inbox.done({ payload: { seat: USER_SENDER, id } });
+            }),
+          );
+        },
       },
       '/api/seats/:seat/messages': {
         POST: async (req) => {

@@ -1,6 +1,6 @@
 export { onMessageArrival } from './arrival.ts';
 export type { ArrivalAction, HoldReason } from './arrival.ts';
-export { hcName, MessageState, SeatRuntime, SeatState } from './seat.ts';
+export { hcName, MessageState, SeatRuntime, SeatState, USER_ADDRESS } from './seat.ts';
 export {
   Blocked,
   Finished,

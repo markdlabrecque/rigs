@@ -13,7 +13,9 @@ export type HoldReason =
   /** Never type into a seat waiting on a prompt; hooks deliver once it moves on. */
   | 'blocked'
   /** Queued until the seat is restored. */
-  | 'dead';
+  | 'dead'
+  /** Mail to the person: there is no session to wake; the page lists it. */
+  | 'person';
 
 export const onMessageArrival = (seat: SeatState): ArrivalAction => {
   switch (seat) {
