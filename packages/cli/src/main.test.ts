@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@effect/vitest';
+import { Schema } from 'effect';
 
 const main = join(import.meta.dirname, 'main.ts');
 
@@ -390,6 +391,39 @@ describe('rig up, down, ps', () => {
       expect(seen).toEqual([]);
     } finally {
       await server.stop(true);
+    }
+  });
+
+  it('up with --cwd and --team sends the overridden team and cwd, the same each time', async () => {
+    writeFileSync(join(dir, 'a.md'), 'guide');
+    writeFileSync(
+      join(dir, 'team.yaml'),
+      'team: t\nseats:\n  - name: a\n    cwd: ./wa\n    guidance: a.md\n  - name: b\n    cwd: ./wb\n    guidance: a.md\n',
+    );
+    const socket = join(dir, 'fake.sock');
+    const seen: Array<string> = [];
+    const server = serve(socket, seen, reply('fresh'));
+    try {
+      const env = { RIGS_SOCKET: socket };
+      await runRig(['up', '--cwd', dir, join(dir, 'team.yaml'), '--team', 'foo'], env);
+      await runRig(['up', join(dir, 'team.yaml'), '--cwd', dir, '--team', 'foo'], env);
+      expect(seen).toHaveLength(2);
+      expect(seen[1]).toBe(seen[0]);
+      const body = Schema.decodeUnknownSync(
+        Schema.Struct({ team: Schema.String, seats: Schema.Array(Schema.Struct({ cwd: Schema.String })) }),
+      )(JSON.parse((seen[0] ?? '').slice('POST /teams/up '.length)));
+      expect(body.team).toBe('foo');
+      expect(body.seats.map((seat) => seat.cwd)).toEqual([dir, dir]);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  it('up with bad flags prints usage and exits 2', async () => {
+    for (const args of [['up', 'x.yaml', '--team'], ['up', 'x.yaml', '--bogus'], ['up', '--cwd', 'd'], ['up']]) {
+      const result = await runRig(args, {});
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain('usage: rig up <spec> [--cwd <folder>] [--team <name>]');
     }
   });
 

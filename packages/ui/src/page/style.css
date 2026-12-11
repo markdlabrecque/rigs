@@ -105,3 +105,21 @@ li button[aria-pressed='true'] {
   color: #370;
   margin-top: 0.3rem;
 }
+li button.seat-blocked,
+.notice.blocked,
+.send-note.blocked {
+  border-left: 4px solid #d90;
+  background: #fff3d6;
+}
+li button.seat-dead,
+.notice.dead,
+.send-note.dead {
+  border-left: 4px solid #b33;
+  background: #eee;
+  color: #733;
+}
+.notice,
+.send-note {
+  padding: 0.4rem 0.6rem;
+  margin-bottom: 0.5rem;
+}
