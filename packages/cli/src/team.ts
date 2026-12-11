@@ -1,10 +1,11 @@
 import { resolveSocketPath } from '@rigs/api/schemas';
 import { loadTeamSpec } from '@rigs/core';
+import type { TeamSpecOverrides } from '@rigs/core';
 import { Effect } from 'effect';
 
 import { makeClient, withDaemon } from '@rigs/api/client';
 
-export const upUsage = 'usage: rig up <spec>';
+export const upUsage = 'usage: rig up <spec> [--cwd <folder>] [--team <name>]';
 export const downUsage = 'usage: rig down <team>';
 export const psUsage = 'usage: rig ps [--seat <seat>]';
 
@@ -30,10 +31,10 @@ const finish = async (command: string, socket: string, run: () => Promise<Outcom
   }
 };
 
-const up = (spec: string, socket: string) =>
+const up = (spec: string, overrides: TeamSpecOverrides, socket: string) =>
   Effect.gen(function* () {
     const client = yield* makeClient;
-    const decoded = yield* loadTeamSpec(spec).pipe(Effect.result);
+    const decoded = yield* loadTeamSpec(spec, overrides).pipe(Effect.result);
     if (decoded._tag === 'Failure') {
       return { out: '', err: `rig: ${decoded.failure.message}\n`, code: 1 } satisfies Outcome;
     }
@@ -75,13 +76,40 @@ const up = (spec: string, socket: string) =>
 
 /** `rig up <spec>`: resolves to the exit code. */
 export const runUp = async (args: ReadonlyArray<string>, env: Env) => {
-  const [spec] = args;
-  if (spec === undefined) {
+  let cwd: string | undefined;
+  let team: string | undefined;
+  const positional: Array<string> = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === undefined) {
+      break;
+    }
+    if (arg === '--cwd' || arg === '--team') {
+      const value = args[++i];
+      if (value === undefined) {
+        process.stderr.write(`${upUsage}\n`);
+        return 2;
+      }
+      if (arg === '--cwd') {
+        cwd = value;
+      } else {
+        team = value;
+      }
+    } else if (arg.startsWith('--')) {
+      process.stderr.write(`${upUsage}\n`);
+      return 2;
+    } else {
+      positional.push(arg);
+    }
+  }
+  const [spec] = positional;
+  if (spec === undefined || positional.length > 1) {
     process.stderr.write(`${upUsage}\n`);
     return 2;
   }
+  const overrides = { cwd, team } satisfies TeamSpecOverrides;
   const socket = resolveSocketPath(env);
-  return finish('up', socket, () => Effect.runPromise(up(spec, socket)));
+  return finish('up', socket, () => Effect.runPromise(up(spec, overrides, socket)));
 };
 
 const down = (team: string, socket: string) =>

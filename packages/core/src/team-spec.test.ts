@@ -79,6 +79,34 @@ describe('loadTeamSpec', () => {
     expect((await failure(setup(valid.replace('name: dev', 'name: lead')))).message).toContain('unique');
   });
 
+  it('--team replaces the spec team', async () => {
+    const spec = await Effect.runPromise(loadTeamSpec(setup(valid), { team: 'foo' }));
+    expect(spec.team).toBe('foo');
+    expect(spec.seats).toHaveLength(2);
+  });
+
+  it('--cwd sets every seat cwd, absolute or relative to the current folder', async () => {
+    const file = setup(valid);
+    const abs = await Effect.runPromise(loadTeamSpec(file, { cwd: '/some/where' }));
+    expect(abs.seats.map((seat) => seat.cwd)).toEqual(['/some/where', '/some/where']);
+    const rel = await Effect.runPromise(loadTeamSpec(file, { cwd: 'sub/dir' }));
+    expect(rel.seats.map((seat) => seat.cwd)).toEqual([join(process.cwd(), 'sub/dir'), join(process.cwd(), 'sub/dir')]);
+  });
+
+  it('applies both overrides together', async () => {
+    const spec = await Effect.runPromise(loadTeamSpec(setup(valid), { cwd: '/w', team: 'foo' }));
+    expect(spec.team).toBe('foo');
+    expect(spec.seats.every((seat) => seat.cwd === '/w')).toBe(true);
+  });
+
+  it('rejects an invalid team override', async () => {
+    const file = setup(valid);
+    const bad = await Effect.runPromise(Effect.flip(loadTeamSpec(file, { team: 'Bad.Team' })));
+    expect(bad.message).toContain('a-z 0-9');
+    const long = await Effect.runPromise(Effect.flip(loadTeamSpec(file, { team: 'x'.repeat(30) })));
+    expect(long.message).toContain('longer than 32');
+  });
+
   it('reports YAML parse errors', async () => {
     const err = await failure(setup('team: [unclosed'));
     expect(err.message).toContain('invalid YAML');
