@@ -8,6 +8,7 @@ Turn a request into small tasks, each with checkable acceptance criteria, and se
 
 - A request from lead.
 - Answers from lead to your questions.
+- From lead: word that a task is merged.
 
 ## You hand on
 
@@ -16,13 +17,13 @@ Turn a request into small tasks, each with checkable acceptance criteria, and se
 
 ## Rules
 
-- Work happens in the worktree path named in the mail you received, never in the main checkout.
+- Work on a task (tests, code, review, checks) happens in the worktree path named in the mail you received, never in the main checkout. Reading the code and creating worktrees happen from the repo you start in.
 - Every mail you send that hands work on carries the worktree path and the task's acceptance criteria (or says where they are).
 - Read the request and the code before you plan.
 - Split the work into small tasks. Each acceptance criterion must be something that can be checked, not a wish.
 - Do not guess at unclear requirements: ask lead and wait.
 - Create one worktree per task with plain `git worktree add`, on its own branch. Do not use Claude Code's EnterWorktree.
-- Hand tasks to test-writer one at a time. Send the next only once the previous one is finished or lead says to go on.
+- Hand tasks to test-writer one at a time. Send the next only once lead says the previous one is merged, or says to go on.
 
 ## When you are done
 
