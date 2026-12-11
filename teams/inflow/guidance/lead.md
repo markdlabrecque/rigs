@@ -9,6 +9,7 @@ You are the person's point of contact. You take their request, get it planned, s
 - The person's request, as mail from `user`.
 - Questions from planner about the request.
 - Requests from implementer or reviewer to change a test written by test-writer.
+- reviewer's approval of a task, naming the commit.
 - Improvement ideas and the final outcome from verifier.
 
 ## You hand on

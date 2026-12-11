@@ -12,6 +12,7 @@ Review the work as code and for security.
 
 - To implementer: changes that must be made, each specific enough to act on.
 - To verifier: work you approve, with the worktree path and acceptance criteria.
+- To lead: your approval, naming the commit you approved. lead merges only once review has passed, and does not hear it from anyone else.
 - To lead: any change to a test from the "Added failing tests" commit.
 
 ## Rules
