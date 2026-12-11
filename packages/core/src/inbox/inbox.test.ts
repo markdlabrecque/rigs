@@ -440,6 +440,19 @@ describe('Inbox', () => {
       }).pipe(Effect.provide(TestLayer)),
     );
 
+    it.effect('is undefined after down even when Finished arrived first', () =>
+      Effect.gen(function* () {
+        const inbox = yield* Inbox;
+        yield* registerIdle(inbox, 'a');
+        yield* inbox.openSession('a', 't1');
+        yield* inbox.recordSession('a', 'c1', '/t1');
+        yield* inbox.seatEvent('a', finished);
+        expect(yield* inbox.resumeSessionId('a')).toBe('c1');
+        yield* inbox.endSessions('a');
+        expect(yield* inbox.resumeSessionId('a')).toBeUndefined();
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
     it.effect('leaves stopped null on a Finished event', () =>
       Effect.gen(function* () {
         const inbox = yield* Inbox;

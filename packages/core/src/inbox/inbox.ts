@@ -449,7 +449,10 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return counts;
     });
 
-    /** Closes the seat's open sessions and marks the seat dead, in one transaction. */
+    /**
+     * Closes the seat's open sessions, marks its latest session stopped (even when a Finished event already
+     * ended it, as happens when down kills the terminal first) and marks the seat dead, in one transaction.
+     */
     const endSessions = Effect.fn('Inbox.endSessions')(function* (seat: string) {
       const now = yield* Clock.currentTimeMillis;
       return yield* Effect.gen(function* () {
@@ -458,6 +461,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
           return yield* new SeatNotFound({ seat });
         }
         yield* sql`UPDATE sessions SET ended_at = ${now}, stopped = 1 WHERE seat = ${seat} AND ended_at IS NULL`;
+        yield* sql`UPDATE sessions SET stopped = 1 WHERE id = (SELECT MAX(id) FROM sessions WHERE seat = ${seat})`;
         yield* setState(seat, 'dead', now);
       }).pipe(sql.withTransaction);
     });
