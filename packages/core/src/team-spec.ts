@@ -56,15 +56,17 @@ export class TeamSpecError extends Data.TaggedError('TeamSpecError')<{ readonly 
 
 const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/**
- * Reads a team spec file. Relative `cwd` and `guidance` paths are resolved against the spec's folder, and every
- * guidance file must exist.
- */
+/** Command-line overrides for a team spec's team and every seat's cwd. */
 export interface TeamSpecOverrides {
   readonly cwd?: string | undefined;
   readonly team?: string | undefined;
 }
 
+/**
+ * Reads a team spec file. Relative `cwd` and `guidance` paths are resolved against the spec's folder, and every
+ * guidance file must exist. `overrides.cwd` replaces every seat's cwd and is resolved against the current folder,
+ * not the spec's folder; `overrides.team` replaces the team; the result is validated like the file.
+ */
 export const loadTeamSpec = (path: string, overrides: TeamSpecOverrides = {}): Effect.Effect<TeamSpec, TeamSpecError> =>
   Effect.gen(function* () {
     const specPath = resolve(path);
