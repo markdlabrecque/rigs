@@ -2,6 +2,8 @@ import { Schema } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatResponse } from '../api.ts';
+import { seatNotice, sendNote } from './notice.ts';
+import type { SeatState } from './notice.ts';
 import { runningTeams } from './teams.ts';
 
 const POLL_MS = 1500;
@@ -49,7 +51,7 @@ const time = (epoch: number) => new Date(epoch).toLocaleTimeString();
 
 const Picker = (props: {
   readonly title: string;
-  readonly items: ReadonlyArray<{ readonly id: string; readonly note?: string }>;
+  readonly items: ReadonlyArray<{ readonly id: string; readonly note?: string; readonly className?: string }>;
   readonly selected: string | null;
   readonly onPick: (id: string) => void;
 }) => (
@@ -58,7 +60,12 @@ const Picker = (props: {
     <ul>
       {props.items.map((item) => (
         <li key={item.id}>
-          <button type="button" aria-pressed={item.id === props.selected} onClick={() => props.onPick(item.id)}>
+          <button
+            type="button"
+            className={item.className}
+            aria-pressed={item.id === props.selected}
+            onClick={() => props.onPick(item.id)}
+          >
             {item.id}
             {item.note === undefined ? null : <span className="state">{item.note}</span>}
           </button>
@@ -87,7 +94,8 @@ const Conversation = (props: { readonly seat: string }) => {
   );
 };
 
-const SendBox = (props: { readonly seat: string }) => {
+const SendBox = (props: { readonly seat: string; readonly state: SeatState | undefined }) => {
+  const note = props.state === undefined ? undefined : sendNote(props.state);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<{ readonly text: string; readonly failed: boolean } | undefined>(undefined);
@@ -123,6 +131,7 @@ const SendBox = (props: { readonly seat: string }) => {
         Message to {props.seat}
         <textarea value={text} onChange={(event) => setText(event.target.value)} rows={3} />
       </label>
+      {note === undefined ? null : <div className={`send-note ${props.state}`}>{note}</div>}
       <button type="submit" disabled={sending || text.trim() === ''}>
         Send
       </button>
@@ -159,6 +168,8 @@ export const App = () => {
   const [seat, setSeat] = useState<string | null>(null);
   const teams = seats.data === undefined ? [] : runningTeams(seats.data);
   const teamSeats = seats.data?.teams.find((group) => group.team === team)?.seats ?? [];
+  const seatState = teamSeats.find((s) => s.seat === seat)?.state;
+  const notice = seat === null || seatState === undefined ? undefined : seatNotice(seat, seatState);
   return (
     <>
       <header>
@@ -180,15 +191,24 @@ export const App = () => {
         ) : (
           <Picker
             title="Seats"
-            items={teamSeats.map((s) => ({ id: s.seat, note: s.state }))}
+            items={teamSeats.map((s) => ({
+              id: s.seat,
+              note: s.state,
+              className: s.state === 'blocked' || s.state === 'dead' ? `seat-${s.state}` : '',
+            }))}
             selected={seat}
             onPick={setSeat}
           />
         )}
         {seat === null ? null : (
           <div>
+            {notice === undefined ? null : (
+              <div className={`notice ${seatState}`} role="status">
+                {notice}
+              </div>
+            )}
             <Conversation key={seat} seat={seat} />
-            <SendBox key={`send-${seat}`} seat={seat} />
+            <SendBox key={`send-${seat}`} seat={seat} state={seatState} />
           </div>
         )}
         {team === null ? null : <MessageLog key={team} team={team} />}
