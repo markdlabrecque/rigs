@@ -17,13 +17,20 @@
  *      message can produce,
  *   5. with both seats idle, a POST to `/api/seats/<seat>/messages` (the page's send box) is listed in the team log
  *      from `user`, wakes the seat (it shows busy or waking), and the seat's reply, carrying a fresh marker,
- *      appears in its conversation; both seats are idle at the end.
+ *      appears in its conversation; both seats are idle at the end,
+ *   6. a seat asked to `rig send user <marker>` shows up in `/api/user/messages`; POST done removes it.
  */
 import { Schema } from 'effect';
 
 import { SendResponse } from '../packages/api/src/schemas.ts';
 import { hcName } from '../packages/core/src/seat.ts';
-import { ConversationResponse, MessagesResponse, SeatsResponse } from '../packages/ui/src/api.ts';
+import {
+  ConversationResponse,
+  MarkDoneResponse,
+  MessagesResponse,
+  SeatsResponse,
+  UserMailResponse,
+} from '../packages/ui/src/api.ts';
 import { log, makeHarness } from './e2e-lib.ts';
 
 const h = makeHarness({ name: 'ui' });
@@ -198,5 +205,18 @@ await h.main(async () => {
   await h.waitReady(seatB);
   const end = statesOf(await seatsNow(base));
   h.check(end.get(seatA) === 'idle' && end.get(seatB) === 'idle', '/api/seats shows both seats idle at the end');
+
+  // Mail to the person: a seat sends to `user`, the page's route lists it, and Done removes it.
+  const marker3 = `UIMAIL${rand()}`;
+  await h.run([h.rigBinary, 'send', seatA, `Use the rig send command to send user this message: ${marker3}`]);
+  const mail = await h.until(`${marker3} in /api/user/messages`, 180_000, async () => {
+    const body = await getJson(base, '/api/user/messages', UserMailResponse);
+    return body.messages.find((m) => m.body.includes(marker3));
+  });
+  h.check(mail.sender === seatA, `/api/user/messages lists the mail from ${seatA}`);
+  const done = await postJson(base, `/api/user/messages/${mail.id}/done`, {}, MarkDoneResponse);
+  h.check(done.state === 'done', 'POST done marks the message done');
+  const after = await getJson(base, '/api/user/messages', UserMailResponse);
+  h.check(!after.messages.some((m) => m.id === mail.id), '/api/user/messages no longer lists the done mail');
   ui.kill();
 });
