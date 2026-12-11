@@ -31,23 +31,6 @@ const rand = () => Math.floor(Math.random() * 1e9);
 
 const rig = (...args: ReadonlyArray<string>) => h.run([h.rigBinary, ...args], { allowFail: true });
 
-const dump = async () => log(`pane of ${seat}:\n${await h.readPane(hcName(seat))}`);
-
-/** Waits until the seat's pane holds `needle`, failing at once if the seat is blocked. */
-const waitPane = async (needle: string, timeoutMs = 180_000) => {
-  try {
-    await h.until(`${JSON.stringify(needle)} in the pane of ${seat}`, timeoutMs, async () => {
-      if ((await h.seatStatus(seat)) === 'blocked') {
-        throw new Error(`seat ${seat} is blocked (a permission prompt?)\n${await h.readPane(hcName(seat))}`);
-      }
-      return (await h.readPane(hcName(seat))).includes(needle) ? true : undefined;
-    });
-  } catch (error) {
-    await dump();
-    throw error;
-  }
-};
-
 /** Sends the codeword and waits for the seat to acknowledge it and finish the turn. */
 const tell = async (word: string) => {
   const n = rand();
@@ -57,7 +40,7 @@ const tell = async (word: string) => {
     `Remember this codeword: ${word}. Reply with one line only: the word ACK, a dash, then ${n}.`,
   );
   log(`rig send: ${sent}`);
-  await waitPane(`ACK-${n}`);
+  await h.waitPane(seat, `ACK-${n}`);
   await h.waitReady(seat);
 };
 
@@ -66,7 +49,7 @@ const recall = async (word: string, label: string) => {
   const tag = `RECALL${rand()}`;
   await rig('send', seat, `Reply with one line only, ${tag}= followed by the codeword I told you.`);
   let ok = true;
-  await waitPane(`${tag}=${word}`, 240_000).catch(() => {
+  await h.waitPane(seat, `${tag}=${word}`, 240_000).catch(() => {
     ok = false;
   });
   h.check(ok, `${label}: the seat's reply holds the codeword`);
@@ -149,7 +132,7 @@ await h.main(async () => {
   h.check(/\bqueued\b/.test(held), 'a message to the dead seat is accepted and held (queued)');
   await restoreUp('after a crash and daemon restart');
   let arrived = true;
-  await waitPane(`DEAD-${dead}`, 240_000).catch(() => {
+  await h.waitPane(seat, `DEAD-${dead}`, 240_000).catch(() => {
     arrived = false;
   });
   h.check(arrived, 'the message sent to the dead seat arrives after rig up resumes it');
