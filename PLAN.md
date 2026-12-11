@@ -424,8 +424,8 @@ a seat on its own.
    Exit: a message delivered and never claimed is delivered again after the timeout; a message sent to a dead seat
    arrives after `rig up` resumes it.
 
-Out of phase 4: restoring seats automatically, replacing a session when its context fills, new liveness checks,
-the Herdr fallback host and the `terminal` adapter.
+Out of phase 4: restoring seats automatically (planned for phase 6, slice 2), replacing a session when its context
+fills, new liveness checks, the Herdr fallback host and the `terminal` adapter.
 
 ### Phase 5: a web page for the team
 
@@ -470,7 +470,46 @@ adapter.
 
 ### Phase 6: desktop app
 
-Later, and not scoped: the phase 5 page in a desktop app.
+Phase 5 left a page served by `rig ui` on localhost. Phase 6 first adds the two daemon features the app depends on,
+then wraps the same page in a Tauri app for Mac and Linux with the two things a browser tab can't do well: a tray
+icon and native notifications. Everything else stays in the page. Four slices, each its own issue and inflow plan,
+in this order.
+
+- **Shell:** Tauri 2, loading the phase 5 page in the system webview (WKWebView on Mac, WebKitGTK on Linux). Keep
+  the Rust to Tauri's setup and config; anything that can live in the page's TypeScript does.
+- **`rig ui` runs as a sidecar.** On launch the app starts `rig ui` on a free port and loads it; on quit it stops it.
+- **The daemon:** if the daemon is down when the app starts, the app runs `rig daemon start` (which also starts hc's
+  core). On quit it leaves the daemon running, so the CLI and other clients keep working. Starting the daemon at
+  login waits until seats restore on their own (slice 2) has been used for a while.
+- **What needs the person:** a seat that is `blocked` (a permission prompt or dialog) or `dead`, and new mail to the
+  person. These are the only events that notify. Turn ends and mail between seats don't.
+- **Updates** come from polling, as in phase 5.
+
+1. **Mail to the person.** Today `user` is only a sender: a seat's `rig send user ...` fails with SeatNotFound.
+   Add the person as an address seats can send to. Mail to it is stored like any message but never rings a doorbell
+   (there is no session to wake). One endpoint lists it; the page shows it and lets the person mark it done. Seat
+   guidance tells agents how to reach the person. This is also what replies to an outside client (Hermes, v2 of
+   #32) would build on.
+   Exit: a seat's `rig send user` stores a message that the page lists, and marking it done there moves it to `done`.
+2. **Seats restore on their own.** On daemon start, seats that were running before it stopped (not stopped with
+   `rig down`) are resumed as `rig up` resumes them today, without a person running `rig up`.
+   Exit: stop hc's core and the daemon with a two-seat team running; `rig daemon start` brings both seats back with
+   their conversations, and mail queued while they were down arrives.
+3. **A window of its own.** Start with a spike: the phase 5 page in a bare Tauri window on Hyprland (Wayland) and on
+   Mac. If WebKitGTK renders it badly or slowly on Wayland, stop and decide before going on (Electrobun or Electron
+   are the fallbacks). Then the app with the `rig ui` sidecar and the daemon start above.
+   Exit: on both platforms, with the daemon down, the app opens, starts the daemon, shows a running team as the
+   browser does, and leaves no `rig ui` process behind when it quits; the daemon is still running.
+4. **Tray and notifications.** A tray icon that shows when anything needs the person, with a menu to open the window,
+   jump to what needs them, and quit. Closing the window keeps the app in the tray. A native notification when a
+   seat becomes `blocked` or `dead`, and when mail to the person arrives, once each; clicking it opens that seat or
+   message. On Linux the tray needs a bar that shows tray icons (Waybar's `tray` module).
+   Exit: a seat hitting a permission prompt, and a seat sending mail to the person, each raise one notification and
+   change the tray icon on both platforms; when both are handled the icon goes back.
+
+Out of phase 6: a native UI (see "Decisions so far"); Windows; code signing, notarization and auto-update; starting
+the daemon at login; starting or stopping teams from the app; any feature the page doesn't have beyond mail to the
+person.
 
 ## Risks
 
@@ -552,6 +591,8 @@ and failure cases, not code to copy.
   teams or editing specs from the page, live streaming (poll instead), replacing the terminal. A desktop app is
   a later phase. The frontend stack is React with TSX, bundled by Bun through the Bun.serve HTML import; no
   router, state library, component kit or CSS framework.
+- Desktop app (2026-12-11): Tauri 2 wrapping the phase 5 page. GPUI was rejected (no webview; a native rewrite
+  would discard the phase 5 page and bring back Rust).
 - Accounts: launch Claude through a configurable launcher that picks the account from the working folder, so a
   seat's account follows its folder by the same rules as everywhere else.
   A team spec may pin an account (`account: work` or `personal`, passed as `--work` or `--personal`), with an
