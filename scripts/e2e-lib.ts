@@ -142,6 +142,21 @@ export const makeHarness = (options: {
     });
   };
 
+  /** Waits until the seat's pane holds `needle`, failing at once if the seat is blocked. Dumps the pane on failure. */
+  const waitPane = async (seat: string, needle: string, timeoutMs = 180_000) => {
+    try {
+      await until(`${JSON.stringify(needle)} in the pane of ${seat}`, timeoutMs, async () => {
+        if ((await seatStatus(seat)) === 'blocked') {
+          throw new Error(`seat ${seat} is blocked (a permission prompt?)\n${await readPane(seat)}`);
+        }
+        return (await readPane(seat)).includes(needle) ? true : undefined;
+      });
+    } catch (error) {
+      log(`pane of ${seat}:\n${await readPane(seat)}`);
+      throw error;
+    }
+  };
+
   const check = (ok: boolean, what: string) => {
     log(`${ok ? 'PASS' : 'FAIL'}: ${what}`);
     if (!ok) {
@@ -220,6 +235,7 @@ export const makeHarness = (options: {
     readPane,
     up,
     waitReady,
+    waitPane,
     check,
     /** Registers a seat address started outside `up` (as its hc name, `hcName(address)`) so cleanup kills it. */
     trackSeat: (seat: string) => seats.add(seat),
