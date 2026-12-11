@@ -1,8 +1,14 @@
 # Rigs app
 
-`packages/app` (`@rigs/app`) is a Tauri 2 app. For now it is a bare shell: one window, titled "Rigs", that loads the
-page `rig ui` serves. The URL comes from the environment variable `RIGS_APP_URL`. The app does not start `rig ui`
-or the daemon yet.
+`packages/app` (`@rigs/app`) is a Tauri 2 app: one window, titled "Rigs", on the page `rig ui` serves. The `rig`
+CLI is bundled as a Tauri sidecar (`bundle.externalBin`, shell permission scoped to it). On start the app runs
+`rig daemon start` and waits for it, then runs `rig ui` with `RIGS_UI_PORT=0`, reads its `rig ui: http://127.0.0.1:<port>`
+line, prints that line to its own stdout and opens the window on that URL. When the app quits (window closed on
+Linux, Cmd-Q on Mac) it kills the `rig ui` child. The daemon is never stopped. If `rig daemon start` exits non-zero,
+the app prints its stderr and exits 1 without a window.
+
+Both sidecars get the app's environment unchanged (`HC_SESSION`, `RIGS_SOCKET`, `RIGS_STATE_DIR`, `RIGS_DAEMON` and
+so on), so the app must be launched from a shell that has it.
 
 ## Build
 
@@ -17,28 +23,29 @@ cd packages/app
 bun run build
 ```
 
-`bun run build` runs `tauri build --no-bundle` through the pinned `@tauri-apps/cli`, so it makes a runnable binary
-and no installer. The binary is `packages/app/src-tauri/target/release/rigs-app`. The first build compiles about
+`bun run build` builds the `rig` CLI, copies it to `src-tauri/binaries/rig-<host target triple>` (git-ignored), then
+runs the pinned `@tauri-apps/cli`: `tauri build --no-bundle` on Linux (a runnable binary, no installer) and
+`tauri build --bundles app` on Mac (the `.app` bundle under `target/release/bundle/macos/`).
+The binary is `packages/app/src-tauri/target/release/rigs-app`, with the sidecar `rig` beside it (keep them together). The first build compiles about
 400 crates; on a machine short of memory, `CARGO_BUILD_JOBS=4 bun run build` avoids the compiler being killed.
 
 ## Run
 
+Launch it from a shell, so it inherits the environment:
+
 ```sh
-rig daemon start
-rig ui
-# rig ui: http://127.0.0.1:7420
-RIGS_APP_URL=http://127.0.0.1:7420 packages/app/src-tauri/target/release/rigs-app
+packages/app/src-tauri/target/release/rigs-app
 ```
 
-Without `RIGS_APP_URL`, or with a value that is not a URL, the app prints a message and exits with status 2.
+On Linux that is a terminal, or Hyprland's launcher if the session environment is already right. On Mac run the
+binary inside the app bundle (`Contents/MacOS/<name>`) from a terminal: `open -a` and the Dock don't pass the shell
+environment. Closing the window quits the app and its `rig ui`; the daemon keeps running (`rig daemon stop` stops it).
 
-## Mac spike (owner)
-
-The Linux half is in `PLAN.md` (Phase 6, slice 3). The Mac half has not been done.
+## Mac check (owner)
 
 1. Build: `cd packages/app && bun run build`.
-2. In another terminal, with the daemon running and a team up, run `rig ui` and note its URL.
-3. From a terminal, run the built binary: `RIGS_APP_URL=http://127.0.0.1:7420 packages/app/src-tauri/target/release/rigs-app`.
-4. Use the page in the window and in Safari side by side: pick a team, open a seat, send it a message, scroll a long
-   conversation, mark mail done. Compare rendering and speed.
-5. Report what looked or felt worse in the window than in the browser, or that nothing did.
+2. Stop the daemon: `rig daemon stop`.
+3. From a terminal, run the binary inside the bundle: `packages/app/src-tauri/target/release/bundle/macos/Rigs.app/Contents/MacOS/rigs-app`.
+4. With a team running, check the window shows it as the browser does.
+5. Quit with Cmd-Q.
+6. Check `pgrep -fl 'rig ui'` prints nothing and `rig ps` still answers.

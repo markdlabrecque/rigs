@@ -13,7 +13,8 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "externalBin": ["binaries/rig"],
     "icon": ["icons/icon.png"]
   }
 }
