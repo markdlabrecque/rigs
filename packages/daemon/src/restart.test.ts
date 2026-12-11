@@ -24,6 +24,7 @@ const makeHost = (
   sent: Array<string> = [],
   launches: Array<{ seat: string; cwd: string; argv: ReadonlyArray<string> }> = [],
   afterLaunch: Fate = 'live',
+  onKill: { run: Effect.Effect<unknown> } = { run: Effect.void },
 ) =>
   TerminalHost.of({
     launch: (request) =>
@@ -47,7 +48,7 @@ const makeHost = (
       });
     },
     events: (seat) => later.get(seat) ?? Stream.empty,
-    kill: () => Effect.void,
+    kill: () => Effect.suspend(() => onKill.run).pipe(Effect.asVoid),
   });
 
 const daemonLayer = (
@@ -234,6 +235,7 @@ describe('reconcile of a seat still busy', () => {
 interface RestoreOptions {
   readonly fate: Fate;
   readonly stopped?: boolean;
+  readonly finishedBeforeDown?: boolean;
   readonly account?: 'work' | 'personal';
   readonly launcher?: boolean;
   readonly failResume?: boolean;
@@ -249,7 +251,8 @@ const restore = (options: RestoreOptions) => {
   const sent: Array<string> = [];
   const launches: Array<{ seat: string; cwd: string; argv: ReadonlyArray<string> }> = [];
   const later = new Map<string, Stream.Stream<SeatEvent>>();
-  const host = makeHost(fates, later, hcStatus, sent, launches);
+  const onKill = { run: Effect.void as Effect.Effect<unknown> };
+  const host = makeHost(fates, later, hcStatus, sent, launches, 'live', onKill);
   const env = options.launcher === false ? {} : { RIGS_CLAUDE: '/bin/launcher' };
   return Effect.gen(function* () {
     yield* Effect.gen(function* () {
@@ -261,6 +264,11 @@ const restore = (options: RestoreOptions) => {
         hook_event_name: 'SessionStart',
         source: 'startup',
       });
+      if (options.finishedBeforeDown === true) {
+        // Killing the terminal makes its Finished event reach the inbox before down closes the sessions.
+        const inbox = yield* Inbox;
+        onKill.run = inbox.seatEvent('a@t', { _tag: 'Finished', exitCode: 129 }).pipe(Effect.orDie);
+      }
       if (options.stopped === true) {
         yield* down({ team: 't' });
       }
@@ -316,6 +324,17 @@ describe('restoring seats on start', () => {
 
   it.live('leaves a seat stopped by rig down dead', () =>
     restore({ fate: 'gone', stopped: true }).pipe(
+      Effect.tap(({ state, launches }) =>
+        Effect.sync(() => {
+          expect(launches).toEqual([]);
+          expect(state).toBe('dead');
+        }),
+      ),
+    ),
+  );
+
+  it.live('leaves a seat dead when its Finished event arrived before rig down', () =>
+    restore({ fate: 'gone', stopped: true, finishedBeforeDown: true }).pipe(
       Effect.tap(({ state, launches }) =>
         Effect.sync(() => {
           expect(launches).toEqual([]);
