@@ -27,7 +27,9 @@ import { claudeCodeArgv, LaunchConfig } from './runtime/claude-code.ts';
 export const sendMessage = Effect.fn('handlers.send')(function* (request: SendRequest) {
   const inbox = yield* Inbox;
   const follower = yield* SeatFollower;
-  const result = yield* inbox.send(request.to, request.from, request.body);
+  const result = yield* inbox
+    .send(request.to, request.from, request.body)
+    .pipe(Effect.catchTag('SeatNotFound', (e) => Effect.fail(new SeatNotFound({ seat: e.seat }))));
   if (result.action._tag === 'RingDoorbell') {
     yield* follower.ring(request.to);
   }
@@ -366,9 +368,11 @@ export const teamMessages = Effect.fn('handlers.teamMessages')(function* (team: 
   };
 });
 
-// Errors the API does not declare (unknown seat, host or database failures) become 500s.
+// An unknown seat is a declared 404; other errors (host or database failures) become 500s.
 const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
-  handlers.handle('send', ({ payload }) => sendMessage(payload).pipe(Effect.orDie)),
+  handlers.handle('send', ({ payload }) =>
+    sendMessage(payload).pipe(Effect.catchIf((e) => e._tag !== 'SeatNotFound', Effect.die)),
+  ),
 );
 // Errors the API does not declare (database failures) become 500s.
 const isUndeclared = <E extends { readonly _tag: string }>(

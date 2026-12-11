@@ -332,6 +332,46 @@ describe('handlers', () => {
   });
 });
 
+describe('POST /messages', () => {
+  it.live('returns a declared 404 SeatNotFound for a seat that does not exist', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      expect(yield* Effect.flip(sendMessage({ from: 'user', to: 'nope@t', body: 'hi' }))).toMatchObject({
+        _tag: 'SeatNotFound',
+        seat: 'nope@t',
+        message: 'no such seat: nope@t',
+      });
+      const inbox = yield* Inbox;
+      const services = Context.make(Inbox, inbox).pipe(
+        Context.add(TerminalHost, yield* TerminalHost),
+        Context.add(SeatFollower, yield* SeatFollower),
+        Context.add(LaunchConfig, {
+          settingsFile: '/s.json',
+          socket: '/r.sock',
+          rigPath: '/bin/rig',
+          env: {},
+          settleTimeoutMillis: 0,
+        }),
+      );
+      const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+      const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
+      const response = yield* Effect.promise(() =>
+        web.handler(
+          new Request('http://localhost/messages', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ from: 'user', to: 'nope@t', body: 'hi' }),
+          }),
+          services,
+        ),
+      );
+      expect(response.status).toBe(404);
+      expect(yield* Effect.promise(() => response.json())).toMatchObject({ _tag: 'SeatNotFound', seat: 'nope@t' });
+      yield* Effect.promise(() => web.dispose());
+    }).pipe(Effect.provide(fake.layer));
+  });
+});
+
 describe('turn-end delivery', () => {
   it.effect('mail to a busy seat comes back through postToolUse and stop, never typed', () => {
     const fake = makeFake('working');

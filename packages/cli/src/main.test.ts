@@ -66,6 +66,26 @@ describe('rig send', () => {
   });
 });
 
+describe('rig send to an unknown seat', () => {
+  it('prints no such seat and exits non-zero', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rig-cli-'));
+    const socket = join(dir, 'fake.sock');
+    const server = Bun.serve({
+      unix: socket,
+      fetch: () => Response.json({ _tag: 'SeatNotFound', seat: 'nope' }, { status: 404 }),
+    });
+    try {
+      const result = await runRig(['send', 'nope', 'hello'], { RIGS_SOCKET: socket });
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toBe('rig: send failed: no such seat: nope\n');
+    } finally {
+      await server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('rig daemon', () => {
   let dir = '';
   let env = { RIGS_STATE_DIR: '', RIGS_SOCKET: '', RIGS_DAEMON: '', PATH: '', HC_LOG: '' };

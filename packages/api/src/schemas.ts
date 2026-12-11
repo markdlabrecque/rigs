@@ -234,7 +234,11 @@ export class SeatNotFound extends Schema.TaggedError<SeatNotFound>()(
   'SeatNotFound',
   { seat: Schema.String },
   { httpApiStatus: 404 },
-) {}
+) {
+  override get message() {
+    return `no such seat: ${this.seat}`;
+  }
+}
 
 /** `up` needs an account pin, which only the launcher (`RIGS_CLAUDE`) understands. Nothing was started. */
 export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLauncher>()(
