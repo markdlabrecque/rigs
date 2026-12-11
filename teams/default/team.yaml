@@ -1,4 +1,4 @@
-team: inflow
+team: default
 seats:
   - name: lead
     cwd: ../..
