@@ -17,9 +17,9 @@ describe('buildGuidance', () => {
     expect(text).toContain('/bin/rig inbox done <id>');
     expect(text).toContain('Claim every message you receive');
     expect(text).toContain('A message can arrive more than once; ignore an id you have already handled.');
-    expect(text).toContain(
-      'Mail from `user` comes from the person watching: answer it in your reply, and do not `rig send` to `user`.',
-    );
+    expect(text).toContain('`user` is the person watching. Mail from `user` comes from them; answer it in your reply.');
+    expect(text).toContain('/bin/rig send user <message>');
+    expect(text).not.toContain('do not `rig send` to `user`');
     expect(text.endsWith('Write code.')).toBe(true);
   });
 

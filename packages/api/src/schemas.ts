@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { Effect, Schema, SchemaGetter } from 'effect';
-import { TeamSpec } from '@rigs/core';
+import { TeamSpec, USER_ADDRESS } from '@rigs/core';
 
 /** Fields every Claude Code hook input carries. Unknown extra fields are ignored when decoding. */
 const hookBase = {
@@ -113,8 +113,8 @@ export type StopReply = typeof StopReply.Type;
 export const SessionStartReply = strictReply(Schema.Record(Schema.String, Schema.Never));
 export type SessionStartReply = typeof SessionStartReply.Type;
 
-/** The sender of mail sent from outside a seat (rig send without RIGS_SEAT, and the rig ui page). */
-export const USER_SENDER = 'user';
+/** The person, as sender (rig send without RIGS_SEAT, and the rig ui page) and as address. */
+export const USER_SENDER = USER_ADDRESS;
 
 export const SendRequest = Schema.Struct({
   from: Schema.String,
