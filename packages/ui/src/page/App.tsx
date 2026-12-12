@@ -248,7 +248,7 @@ export const App = () => {
   return (
     <>
       <header>
-        <strong>Rigs</strong>
+        <strong>Crew</strong>
       </header>
       {seats.error === undefined ? null : <div className="error">{seats.error}</div>}
       <main>

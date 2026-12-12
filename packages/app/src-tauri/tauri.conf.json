@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Rigs",
+  "productName": "Crew",
   "version": "0.1.0",
-  "identifier": "dev.rigs.app",
+  "identifier": "dev.crew.app",
   "build": {
     "frontendDist": "./dist"
   },
@@ -14,7 +14,7 @@
   },
   "bundle": {
     "active": true,
-    "externalBin": ["binaries/rig"],
+    "externalBin": ["binaries/crew"],
     "icon": ["icons/icon.png"]
   }
 }

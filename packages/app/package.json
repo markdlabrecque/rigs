@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun run --cwd ../cli build && mkdir -p src-tauri/binaries && cp ../cli/dist/rig \"src-tauri/binaries/rig-$(rustc --print host-tuple)\" && if [ \"$(uname)\" = Darwin ]; then tauri build --bundles app; else tauri build --no-bundle; fi"
+    "build": "bun run --cwd ../cli build && mkdir -p src-tauri/binaries && cp ../cli/dist/crew \"src-tauri/binaries/crew-$(rustc --print host-tuple)\" && if [ \"$(uname)\" = Darwin ]; then tauri build --bundles app; else tauri build --no-bundle; fi"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0"
