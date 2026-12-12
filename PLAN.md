@@ -210,7 +210,7 @@ Both hosts:
   widens the `CLAUDE_CONFIG_DIR` decision below: remove all `CLAUDE*` variables, not only that one. (Alternatively,
   start the host with a clean environment; hc's `server.restart` takes a replacement environment.)
 - **Launch with `exec`**, so the terminal's program is claude and its exit is the terminal's exit.
-- **Crew' hooks stay the source of truth** for idle and busy, since that switch has to be one SQLite transaction.
+- **Crew's hooks stay the source of truth** for idle and busy, since that switch has to be one SQLite transaction.
   Each host's own status is useful for diagnostics and for the viewer.
 
 Herdr 0.9.5:
@@ -285,7 +285,7 @@ It's built as real packages (`core`, `daemon`, `hooks`, `cli`), not throwaway sp
 
 1. **Wake an idle seat.** The inbox and its transactions in `core`; a daemon on a Unix socket with typed routes
    (Effect `HttpApi`); the daemon following hc's turn and status events for seat state (`idle`, `busy`, `blocked`,
-   `dead`); one compiled hook binary; seats launched in hc with `CREW_SEAT` set and Crew' hooks passed per launch;
+   `dead`); one compiled hook binary; seats launched in hc with `CREW_SEAT` set and Crew's hooks passed per launch;
    `crew send`. Exit: a message sent to an idle seat rings the doorbell and arrives in its next turn.
 2. **Busy delivery and the race.** `PostToolUse` and `Stop` deliver mail during a turn (with a cap on how often `Stop`
    can extend one turn); the turn-end handler rings for mail that arrived during the turn, including Esc-interrupted
@@ -558,7 +558,7 @@ and failure cases, not code to copy.
 ## Decisions so far
 
 - Rebuild, don't fork. OpenRig is the reference.
-- Renamed (2026-12-12): the project and CLI were renamed from Crew and `crew` to Crew and `crew` (#50), which also ends the name collision with OpenRig's CLI.
+- Renamed (2026-12-12): the project and CLI were renamed from Rigs and `rig` to Crew and `crew` (#50), which also ends the name collision with OpenRig's CLI.
 - Stack (2026-12-09): TypeScript on Bun, with Effect. Rust was considered and rejected: no real performance gain
   at this scale, and TypeScript keeps the daemon and the phase 5 chat UI on shared types and gives access to the
   Agent and MCP SDKs. Integrity comes from guardrails, applied from the first prototype so its code can be reused:
@@ -614,7 +614,7 @@ and failure cases, not code to copy.
   optional per-seat override. The daemon must remove any inherited `CLAUDE_CONFIG_DIR` from a seat's environment
   unless the spec pins one: the launcher lets an exported value win, so a daemon started from a personal session
   would otherwise push every seat onto the personal account. Restores (`claude --resume`) must use the
-  same folder, because session transcripts are stored inside it. Crew' own hooks are passed per launch, not written
+  same folder, because session transcripts are stored inside it. Crew's own hooks are passed per launch, not written
   into either folder's settings.
 - Worktrees are split by account, in one folder per account (`<account folder>/<repo>/<name>`). The work
   folder is in the launcher's list of work paths, so its seats route to the work account. Create them with plain
