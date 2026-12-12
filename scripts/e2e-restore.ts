@@ -40,6 +40,9 @@ const tell = async (word: string) => {
     `Remember this codeword: ${word}. Reply with one line only: the word ACK, a dash, then ${n}.`,
   );
   log(`rig send: ${sent}`);
+  // Known flake (rigs-ult): this wait can time out with delivery working. In a reproduced run the doorbell rang
+  // at +1.4 s, the message was done and the turn over at +9.8 s, but Claude wrote `ACK - <n>`, spaces around the
+  // dash, so the `ACK-<n>` needle never matched. The cause is the reply's format, not Rigs or start-up.
   await h.waitPane(seat, `ACK-${n}`);
   await h.waitReady(seat);
 };
