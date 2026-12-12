@@ -1,7 +1,7 @@
-import { resolveSocketPath } from '@rigs/api/schemas';
+import { resolveSocketPath } from '@crew/api/schemas';
 import { Effect } from 'effect';
 
-import { makeClient, withDaemon } from '@rigs/api/client';
+import { makeClient, withDaemon } from '@crew/api/client';
 
 export const inboxUsage = 'usage: rig inbox [claim <id> | done <id>]';
 

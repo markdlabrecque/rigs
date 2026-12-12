@@ -1,4 +1,4 @@
-import type { PsResponse } from '@rigs/api/schemas';
+import type { PsResponse } from '@crew/api/schemas';
 import type { UserMailResponse } from '../api.ts';
 import { runningTeams } from './teams.ts';
 

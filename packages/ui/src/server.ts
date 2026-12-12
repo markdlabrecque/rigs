@@ -1,5 +1,5 @@
-import { makeClient, withDaemon } from '@rigs/api/client';
-import { USER_SENDER } from '@rigs/api/schemas';
+import { makeClient, withDaemon } from '@crew/api/client';
+import { USER_SENDER } from '@crew/api/schemas';
 import { Effect, Schema } from 'effect';
 import {
   ConversationResponse,

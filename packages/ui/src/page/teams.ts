@@ -1,4 +1,4 @@
-import type { PsResponse } from '@rigs/api/schemas';
+import type { PsResponse } from '@crew/api/schemas';
 
 /** Names of the teams with at least one seat that isn't dead, in the order the daemon listed them. */
 export const runningTeams = (ps: PsResponse): ReadonlyArray<string> =>

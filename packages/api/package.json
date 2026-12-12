@@ -1,5 +1,5 @@
 {
-  "name": "@rigs/api",
+  "name": "@crew/api",
   "private": true,
   "type": "module",
   "exports": {
@@ -12,7 +12,7 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
-    "@rigs/core": "workspace:*",
+    "@crew/core": "workspace:*",
     "effect": "4.2.1"
   }
 }

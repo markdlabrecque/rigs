@@ -1,4 +1,4 @@
-import type { PsResponse } from '@rigs/api/schemas';
+import type { PsResponse } from '@crew/api/schemas';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';

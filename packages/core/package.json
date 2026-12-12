@@ -1,5 +1,5 @@
 {
-  "name": "@rigs/core",
+  "name": "@crew/core",
   "private": true,
   "type": "module",
   "exports": {

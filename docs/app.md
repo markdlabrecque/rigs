@@ -1,6 +1,6 @@
 # Rigs app
 
-`packages/app` (`@rigs/app`) is a Tauri 2 app: one window, titled "Rigs", on the page `rig ui` serves. The `rig`
+`packages/app` (`@crew/app`) is a Tauri 2 app: one window, titled "Rigs", on the page `rig ui` serves. The `rig`
 CLI is bundled as a Tauri sidecar (`bundle.externalBin`, shell permission scoped to it). On start the app runs
 `rig daemon start` and waits for it, then runs `rig ui` with `RIGS_UI_PORT=0`, reads its `rig ui: http://127.0.0.1:<port>`
 line, prints that line to its own stdout and opens the window on that URL. Closing the window only hides it; the app

@@ -1,4 +1,4 @@
-import type { PsResponse } from '@rigs/api/schemas';
+import type { PsResponse } from '@crew/api/schemas';
 
 export type SeatState = PsResponse['teams'][number]['seats'][number]['state'];
 

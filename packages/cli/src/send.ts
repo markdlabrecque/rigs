@@ -1,7 +1,7 @@
-import { resolveSocketPath, USER_SENDER } from '@rigs/api/schemas';
+import { resolveSocketPath, USER_SENDER } from '@crew/api/schemas';
 import { Effect } from 'effect';
 
-import { makeClient, withDaemon } from '@rigs/api/client';
+import { makeClient, withDaemon } from '@crew/api/client';
 
 export const sendUsage = 'usage: rig send <seat> <text>';
 

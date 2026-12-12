@@ -1,6 +1,6 @@
 import { Context, Data } from 'effect';
 import type { Effect, Stream } from 'effect';
-import type { SeatEvent } from '@rigs/core';
+import type { SeatEvent } from '@crew/core';
 
 /** A terminal host call failed: the socket, the host's own error, or a reply that did not decode. */
 export class HostError extends Data.TaggedError('HostError')<{

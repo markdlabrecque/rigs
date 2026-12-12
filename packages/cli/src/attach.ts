@@ -1,5 +1,5 @@
-import { resolveHcSession } from '@rigs/api/schemas';
-import { hcName } from '@rigs/core';
+import { resolveHcSession } from '@crew/api/schemas';
+import { hcName } from '@crew/core';
 
 export const attachUsage = 'usage: rig attach <seat>';
 

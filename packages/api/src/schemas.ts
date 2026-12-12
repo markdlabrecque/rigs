@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { Effect, Schema, SchemaGetter } from 'effect';
-import { TeamSpec, USER_ADDRESS } from '@rigs/core';
+import { TeamSpec, USER_ADDRESS } from '@crew/core';
 
 /** Fields every Claude Code hook input carries. Unknown extra fields are ignored when decoding. */
 const hookBase = {

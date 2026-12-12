@@ -1,5 +1,5 @@
 {
-  "name": "@rigs/daemon",
+  "name": "@crew/daemon",
   "private": true,
   "type": "module",
   "exports": {
@@ -11,10 +11,10 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
+    "@crew/api": "workspace:*",
+    "@crew/core": "workspace:*",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-sqlite-bun": "4.2.1",
-    "@rigs/api": "workspace:*",
-    "@rigs/core": "workspace:*",
     "effect": "4.2.1"
   }
 }

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from '@effect/vitest';
-import { InboxMessageRequest } from '@rigs/api/schemas';
+import { InboxMessageRequest } from '@crew/api/schemas';
 import { Schema } from 'effect';
 import { resolveUiPort, serveUi } from './server.ts';
 
