@@ -1,4 +1,10 @@
-import { PsResponse, SendResponse, TeamMessagesResponse } from '@rigs/api/schemas';
+import {
+  InboxListResponse,
+  InboxMessageResponse,
+  PsResponse,
+  SendResponse,
+  TeamMessagesResponse,
+} from '@rigs/api/schemas';
 import { Schema } from 'effect';
 
 /** One entry of a seat's conversation, as `readTranscript` returns it. */
@@ -36,6 +42,12 @@ export type SendToSeatRequest = typeof SendToSeatRequest.Type;
 
 /** `POST /api/seats/:seat/messages`: the daemon's send response. */
 export const SendToSeatResponse = SendResponse;
+
+/** `GET /api/user/messages`: the daemon's inbox for `user` (delivered and claimed mail). */
+export const UserMailResponse = InboxListResponse;
+
+/** `POST /api/user/messages/:id/done`: the message after it is marked done. */
+export const MarkDoneResponse = InboxMessageResponse;
 
 /** Body of any failed route. */
 export const ErrorResponse = Schema.Struct({ error: Schema.String });

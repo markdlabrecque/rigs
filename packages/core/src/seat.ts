@@ -16,6 +16,9 @@ export type SeatState = typeof SeatState.Type;
 export const SeatRuntime = Schema.Literal('claude-code');
 export type SeatRuntime = typeof SeatRuntime.Type;
 
+/** The person watching: the sender of mail from outside a seat, and an address seats can send to. It has no seat row. */
+export const USER_ADDRESS = 'user';
+
 /** hc names allow no `@`, so a seat address `name@team` goes to hc as `name.team`. */
 export const hcName = (seat: string): string => seat.replaceAll('@', '.');
 

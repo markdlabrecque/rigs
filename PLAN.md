@@ -495,17 +495,29 @@ in this order.
    `rig down`) are resumed as `rig up` resumes them today, without a person running `rig up`.
    Exit: stop hc's core and the daemon with a two-seat team running; `rig daemon start` brings both seats back with
    their conversations, and mail queued while they were down arrives.
+   End-to-end check: `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-autorestore.ts` (shared setup in
+   `scripts/e2e-lib.ts`; not run by `bun run check` or CI). Also checks that a team taken down with `rig down`
+   stays dead after a daemon start.
 3. **A window of its own.** Start with a spike: the phase 5 page in a bare Tauri window on Hyprland (Wayland) and on
    Mac. If WebKitGTK renders it badly or slowly on Wayland, stop and decide before going on (Electrobun or Electron
    are the fallbacks). Then the app with the `rig ui` sidecar and the daemon start above.
    Exit: on both platforms, with the daemon down, the app opens, starts the daemon, shows a running team as the
    browser does, and leaves no `rig ui` process behind when it quits; the daemon is still running.
+
+   Spike (Linux): Tauri 2.13 with webkit2gtk 2.54 on Hyprland (native Wayland) rendered the page the same as
+   Chromium and as fast; no WebKit workaround needed. Mac: pending the owner (`docs/app.md`).
+   Exit check (Linux): passed 2026-12-11 with `scripts/e2e-app.ts`. Mac: pending the owner (`docs/app.md`, Mac check).
 4. **Tray and notifications.** A tray icon that shows when anything needs the person, with a menu to open the window,
    jump to what needs them, and quit. Closing the window keeps the app in the tray. A native notification when a
    seat becomes `blocked` or `dead`, and when mail to the person arrives, once each; clicking it opens that seat or
    message. On Linux the tray needs a bar that shows tray icons (Waybar's `tray` module).
    Exit: a seat hitting a permission prompt, and a seat sending mail to the person, each raise one notification and
    change the tray icon on both platforms; when both are handled the icon goes back.
+
+   Exit check (Linux): passed 2026-12-11 with `scripts/e2e-tray.ts` (tray item, close to tray, one notification each,
+   icon change and return, tray Quit) and `scripts/e2e-app.ts`, with a launcher adding `--permission-mode default`
+   (the account's auto mode skips the permission prompt). Clicking a notification is checked by hand.
+   Mac: pending the owner (`docs/app.md`, Mac check).
 
 Out of phase 6: a native UI (see "Decisions so far"); Windows; code signing, notarization and auto-update; starting
 the daemon at login; starting or stopping teams from the app; any feature the page doesn't have beyond mail to the

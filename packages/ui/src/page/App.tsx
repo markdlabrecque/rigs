@@ -1,7 +1,10 @@
 import { Schema } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatResponse } from '../api.ts';
+import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatResponse, UserMailResponse } from '../api.ts';
+import { useDesktop } from './desktop.ts';
+import { parseHash } from './link.ts';
+import type { Target } from './link.ts';
 import { seatNotice, sendNote } from './notice.ts';
 import type { SeatState } from './notice.ts';
 import { runningTeams } from './teams.ts';
@@ -162,10 +165,82 @@ const MessageLog = (props: { readonly team: string }) => {
   );
 };
 
+const UserMail = (props: { readonly mailId: number | undefined } & Poll<typeof UserMailResponse.Type>) => {
+  const { data, error } = props;
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const markDone = async (id: number) => {
+    try {
+      const response = await fetch(`/api/user/messages/${id}/done`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      if (!response.ok) {
+        const json: unknown = await response.json().catch(() => undefined);
+        const reason = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }))(json);
+        throw new Error(reason._tag === 'Some' ? reason.value.error : `HTTP ${response.status}`);
+      }
+      setFailure(undefined);
+    } catch (error_) {
+      setFailure(error_ instanceof Error ? error_.message : String(error_));
+    }
+  };
+  const known = props.mailId !== undefined && data?.messages.some((message) => message.id === props.mailId) === true;
+  useEffect(() => {
+    const element = props.mailId === undefined || !known ? null : document.getElementById(`mail-${props.mailId}`);
+    if (element === null) {
+      return;
+    }
+    element.scrollIntoView({ block: 'center' });
+    element.classList.add('highlight');
+    const timer = setTimeout(() => element.classList.remove('highlight'), 2000);
+    return () => {
+      clearTimeout(timer);
+      element.classList.remove('highlight');
+    };
+  }, [props.mailId, known]);
+  return (
+    <section className="log">
+      <h2>Mail to you</h2>
+      {error === undefined ? null : <div className="error">{error}</div>}
+      {failure === undefined ? null : <div className="error">{failure}</div>}
+      {data?.messages.length === 0 ? <p>No mail.</p> : null}
+      {data?.messages.map((message) => (
+        <div className="msg" id={`mail-${message.id}`} key={message.id}>
+          <small>From {message.sender}</small>
+          {message.body}
+          <button type="button" className="done" onClick={() => void markDone(message.id)}>
+            Done
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+};
+
 export const App = () => {
   const seats = usePoll('/api/seats', SeatsResponse);
-  const [team, setTeam] = useState<string | null>(null);
-  const [seat, setSeat] = useState<string | null>(null);
+  const mail = usePoll('/api/user/messages', UserMailResponse);
+  useDesktop(seats.data, mail.data);
+  const [pickedTeam, setPickedTeam] = useState<string | null>(null);
+  const [pickedSeat, setPickedSeat] = useState<string | null>(null);
+  const [target, setTarget] = useState<Target | undefined>(() => parseHash(location.hash));
+  useEffect(() => {
+    const onHash = () => setTarget(parseHash(location.hash));
+    addEventListener('hashchange', onHash);
+    return () => removeEventListener('hashchange', onHash);
+  }, []);
+  // Drops the link (and its hash, so following the same link again changes it) when the person picks a team or seat.
+  const clearTarget = () => {
+    setTarget(undefined);
+    history.replaceState(null, '', location.pathname + location.search);
+  };
+  // While a seat link is set and the daemon lists that seat, it decides the team and seat shown; a pick clears it.
+  const linkedSeat = target?.kind === 'seat' ? target.seat : undefined;
+  const linkedTeam = seats.data?.teams.find((g) => g.team !== null && g.seats.some((s) => s.seat === linkedSeat))?.team;
+  const linked = linkedSeat !== undefined && linkedTeam !== undefined && linkedTeam !== null;
+  const team = linked ? linkedTeam : pickedTeam;
+  const seat = linked ? linkedSeat : pickedSeat;
   const teams = seats.data === undefined ? [] : runningTeams(seats.data);
   const teamSeats = seats.data?.teams.find((group) => group.team === team)?.seats ?? [];
   const seatState = teamSeats.find((s) => s.seat === seat)?.state;
@@ -177,13 +252,15 @@ export const App = () => {
       </header>
       {seats.error === undefined ? null : <div className="error">{seats.error}</div>}
       <main>
+        <UserMail mailId={target?.kind === 'mail' ? target.id : undefined} data={mail.data} error={mail.error} />
         <Picker
           title="Teams"
           items={teams.map((id) => ({ id }))}
           selected={team}
           onPick={(id) => {
-            setTeam(id);
-            setSeat(null);
+            setPickedTeam(id);
+            setPickedSeat(null);
+            clearTarget();
           }}
         />
         {team === null ? (
@@ -197,7 +274,11 @@ export const App = () => {
               className: s.state === 'blocked' || s.state === 'dead' ? `seat-${s.state}` : '',
             }))}
             selected={seat}
-            onPick={setSeat}
+            onPick={(id) => {
+              setPickedTeam(team);
+              setPickedSeat(id);
+              clearTarget();
+            }}
           />
         )}
         {seat === null ? null : (

@@ -333,6 +333,18 @@ describe('handlers', () => {
 });
 
 describe('POST /messages', () => {
+  it.effect('accepts mail to user, queued, and rings nothing', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      yield* registerIdle('a@t');
+      const sent = yield* sendMessage({ from: 'a@t', to: 'user', body: 'question' });
+      expect(sent.state).toBe('queued');
+      expect(fake.sent).toEqual([]);
+      expect(yield* (yield* Inbox).seatState('a@t')).toBe('idle');
+      expect(yield* (yield* Inbox).seatState('user')).toBeUndefined();
+    }).pipe(Effect.provide(fake.layer));
+  });
+
   it.live('returns a declared 404 SeatNotFound for a seat that does not exist', () => {
     const fake = makeFake('idle');
     return Effect.gen(function* () {
@@ -811,6 +823,18 @@ describe('down and ps', () => {
         delivered_at: null,
       });
       expect((yield* teamMessages('nope')).messages).toEqual([]);
+    }).pipe(Effect.provide(fake.layer));
+  });
+
+  it.effect('lists seat mail to user in the team log', () => {
+    const fake = makeFake('idle');
+    return Effect.gen(function* () {
+      const inbox = yield* Inbox;
+      yield* inbox.registerSeat('a@t', seatIn('t'));
+      yield* sendMessage({ from: 'a@t', to: 'user', body: 'done' });
+      const { messages } = yield* teamMessages('t');
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({ sender: 'a@t', recipient: 'user', body: 'done' });
     }).pipe(Effect.provide(fake.layer));
   });
 

@@ -123,7 +123,7 @@ describe('rig daemon', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('start writes the pid file and logs; a second start refuses; stop signals and removes the file', async () => {
+  it('start writes the pid file and logs; a second start reports the running daemon; stop signals and removes the file', async () => {
     const started = await runRig(['daemon', 'start'], env);
     expect(started.stderr).toBe('');
     expect(started.code).toBe(0);
@@ -133,8 +133,10 @@ describe('rig daemon', () => {
     expect(existsSync(env['RIGS_SOCKET'] ?? '')).toBe(true);
 
     const again = await runRig(['daemon', 'start'], env);
-    expect(again.code).not.toBe(0);
-    expect(again.stderr).toMatch(/already running/);
+    expect(again.code).toBe(0);
+    expect(again.stderr).toBe('');
+    expect(again.stdout).toMatch(/already running/);
+    expect(Number.parseInt(readFileSync(pidFile, 'utf8'), 10)).toBe(pid);
 
     const stopped = await runRig(['daemon', 'stop'], env);
     expect(stopped.stderr).toBe('');

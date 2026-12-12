@@ -68,8 +68,8 @@ const start = async (env: Env) => {
   const pidFile = join(stateDir, 'daemon.pid');
   const existing = readPid(pidFile);
   if (existing !== undefined && isAlive(existing)) {
-    process.stderr.write(`rig: daemon already running (pid ${existing})\n`);
-    return 1;
+    process.stdout.write(`daemon already running (pid ${existing})\n`);
+    return 0;
   }
   const hcFailure = await startHcCore(env);
   if (hcFailure !== undefined) {

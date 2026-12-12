@@ -4,7 +4,7 @@ import { SqlClient, SqlSchema } from 'effect/sql';
 import { onMessageArrival } from '../arrival.ts';
 import type { ArrivalAction } from '../arrival.ts';
 import { MessageRow, SeatRow } from './schema.ts';
-import { MessageState } from '../seat.ts';
+import { MessageState, USER_ADDRESS } from '../seat.ts';
 import type { SeatRuntime, SeatState } from '../seat.ts';
 import type { Account } from '../team-spec.ts';
 
@@ -219,6 +219,11 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
     const send = Effect.fn('Inbox.send')(function* (seat: string, sender: string, body: string) {
       const now = yield* Clock.currentTimeMillis;
       return yield* Effect.gen(function* () {
+        if (seat === USER_ADDRESS) {
+          const toPerson = yield* insertMessage({ seat, sender, body, now });
+          const personResult: SendResult = { id: toPerson.id, action: { _tag: 'Hold', reason: 'person' } };
+          return personResult;
+        }
         const row = yield* findSeat(seat);
         if (row._tag === 'None') {
           return yield* new SeatNotFound({ seat });
@@ -444,7 +449,10 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
       return counts;
     });
 
-    /** Closes the seat's open sessions and marks the seat dead, in one transaction. */
+    /**
+     * Closes the seat's open sessions, marks its latest session stopped (even when a Finished event already
+     * ended it, as happens when down kills the terminal first) and marks the seat dead, in one transaction.
+     */
     const endSessions = Effect.fn('Inbox.endSessions')(function* (seat: string) {
       const now = yield* Clock.currentTimeMillis;
       return yield* Effect.gen(function* () {
@@ -453,6 +461,7 @@ export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
           return yield* new SeatNotFound({ seat });
         }
         yield* sql`UPDATE sessions SET ended_at = ${now}, stopped = 1 WHERE seat = ${seat} AND ended_at IS NULL`;
+        yield* sql`UPDATE sessions SET stopped = 1 WHERE id = (SELECT MAX(id) FROM sessions WHERE seat = ${seat})`;
         yield* setState(seat, 'dead', now);
       }).pipe(sql.withTransaction);
     });
