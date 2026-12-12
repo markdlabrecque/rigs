@@ -18,7 +18,12 @@ export const targetOf = (need: Need): Target =>
   need.kind === 'mail' ? { kind: 'mail', id: need.id } : { kind: 'seat', seat: need.seat };
 
 /** The notification for a need: the seat name and its state, or the sender and the first line of the mail. */
-export const notificationOf = (need: Need, mail: Mail): { readonly title: string; readonly body: string } => {
+export interface Text {
+  readonly title: string;
+  readonly body: string;
+}
+
+export const notificationOf = (need: Need, mail: Mail): Text => {
   if (need.kind === 'seat') {
     return { title: `${need.seat} is ${need.state}`, body: seatNotice(need.seat, need.state) ?? '' };
   }
@@ -69,8 +74,7 @@ export const useDesktop = (seats: PsResponse | undefined, mail: Mail | undefined
           jump();
         }
         return granted;
-      } catch (error) {
-        console.error(error);
+      } catch {
         return false;
       }
     })();
@@ -91,7 +95,7 @@ export const useDesktop = (seats: PsResponse | undefined, mail: Mail | undefined
     const wanted = needs.length > 0;
     if (lit.current !== wanted) {
       lit.current = wanted;
-      void invoke('set_needs', { needs: wanted }).catch(console.error);
+      void invoke('set_needs', { needs: wanted }).catch(() => undefined);
     }
     const fresh = arrived(previous.current, needs);
     previous.current = new Set(needs.map((need) => need.key));

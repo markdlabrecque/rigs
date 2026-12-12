@@ -18,7 +18,7 @@ describe('notificationOf', () => {
   });
 
   it('uses the sender and the first line of the mail', () => {
-    const mail = { messages: [{ id: 7, sender: 'lead', body: 'first\nsecond', state: 'queued' }] } as unknown as Mail;
+    const mail: Mail = { messages: [{ id: 7, sender: 'lead', body: 'first\nsecond', state: 'queued' }] };
     expect(notificationOf({ kind: 'mail', key: 'mail:7', id: 7, sender: 'lead' }, mail)).toEqual({
       title: 'Mail from lead',
       body: 'first',
