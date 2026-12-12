@@ -274,7 +274,7 @@ export const resolveSocketPath = (env: Readonly<Record<string, string | undefine
   return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/crew.sock`;
 };
 
-/** The hc session Crew' seats live in: `HC_SESSION` if set, else `crew`, never the person's default session. */
+/** The hc session Crew's seats live in: `HC_SESSION` if set, else `crew`, never the person's default session. */
 export const resolveHcSession = (env: Readonly<Record<string, string | undefined>>): string =>
   env['HC_SESSION'] ?? 'crew';
 

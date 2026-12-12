@@ -43,7 +43,7 @@ const waitFor = async (done: () => boolean, timeoutMs: number): Promise<boolean>
   return done();
 };
 
-/** Runs `hc server start` in Crew' hc session (a no-op when running). Resolves to a failure reason, or undefined. */
+/** Runs `hc server start` in Crew's hc session (a no-op when running). Resolves to a failure reason, or undefined. */
 const startHcCore = async (env: Env): Promise<string | undefined> => {
   try {
     const proc = Bun.spawn(['hc', 'server', 'start'], {
