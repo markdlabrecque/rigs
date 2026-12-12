@@ -515,8 +515,8 @@ in this order.
    change the tray icon on both platforms; when both are handled the icon goes back.
 
    Exit check (Linux): passed 2026-12-11 with `scripts/e2e-tray.ts` (tray item, close to tray, one notification each,
-   icon change and return, tray Quit) and `scripts/e2e-app.ts`, with a launcher adding `--permission-mode default` (the account's auto mode
-   skips the permission prompt). Clicking a notification is checked by hand.
+   icon change and return, tray Quit) and `scripts/e2e-app.ts`, with a launcher adding `--permission-mode default`
+   (the account's auto mode skips the permission prompt). Clicking a notification is checked by hand.
    Mac: pending the owner (`docs/app.md`, Mac check).
 
 Out of phase 6: a native UI (see "Decisions so far"); Windows; code signing, notarization and auto-update; starting
