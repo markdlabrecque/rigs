@@ -1,7 +1,7 @@
 [package]
-name = "rigs-app"
+name = "crew-app"
 version = "0.1.0"
-description = "Rigs desktop app"
+description = "Crew desktop app"
 edition = "2021"
 publish = false
 

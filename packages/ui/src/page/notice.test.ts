@@ -4,12 +4,12 @@ import { seatNotice, sendNote } from './notice.ts';
 describe('seatNotice', () => {
   it('tells how to answer a blocked seat', () => {
     expect(seatNotice('team-a-1', 'blocked')).toBe(
-      'Waiting on a prompt in its terminal. Answer it with `rig attach team-a-1` (Ctrl+\\ to detach).',
+      'Waiting on a prompt in its terminal. Answer it with `crew attach team-a-1` (Ctrl+\\ to detach).',
     );
   });
   it('tells how to bring back a dead seat', () => {
     expect(seatNotice('team-a-1', 'dead')).toBe(
-      "Not running. Bring it back with `rig up <spec>`, using the team's spec file.",
+      "Not running. Bring it back with `crew up <spec>`, using the team's spec file.",
     );
   });
   it('is empty for busy, idle and waking', () => {

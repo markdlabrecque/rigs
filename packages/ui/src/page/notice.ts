@@ -6,9 +6,9 @@ export type SeatState = PsResponse['teams'][number]['seats'][number]['state'];
 export const seatNotice = (seat: string, state: SeatState): string | undefined => {
   switch (state) {
     case 'blocked':
-      return `Waiting on a prompt in its terminal. Answer it with \`rig attach ${seat}\` (Ctrl+\\ to detach).`;
+      return `Waiting on a prompt in its terminal. Answer it with \`crew attach ${seat}\` (Ctrl+\\ to detach).`;
     case 'dead':
-      return "Not running. Bring it back with `rig up <spec>`, using the team's spec file.";
+      return "Not running. Bring it back with `crew up <spec>`, using the team's spec file.";
     case 'busy':
     case 'idle':
     case 'waking':

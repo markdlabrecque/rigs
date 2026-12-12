@@ -61,7 +61,7 @@ export const useDesktop = (seats: PsResponse | undefined, mail: Mail | undefined
             void open(hash);
           }
         });
-        const jump = await listen('rigs://jump', () => {
+        const jump = await listen('crew://jump', () => {
           const first = latest.current[0];
           if (first !== undefined) {
             void open(hashOf(targetOf(first)));
