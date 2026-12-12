@@ -3,7 +3,7 @@
 
 Steps:
 
-  1. start `claude` ($RIGS_CLAUDE, default `claude`) in a new hc terminal, with every
+  1. start `claude` ($CREW_CLAUDE, default `claude`) in a new hc terminal, with every
      inherited CLAUDE* variable removed,
   2. wait for Claude's own idle report (OSC 7501, relayed by hc as a status event),
   3. send one line with terminal.send and wait for the reply,
@@ -12,8 +12,8 @@ Steps:
 
 Run against an isolated core, never the default one:
 
-  HC_SESSION=rigs-spike hc server start
-  spike/phase0_hc.py --session rigs-spike
+  HC_SESSION=crew-spike hc server start
+  spike/phase0_hc.py --session crew-spike
 """
 
 import argparse
@@ -27,7 +27,7 @@ import threading
 import time
 
 # The command that starts Claude Code: an account launcher, or plain `claude`.
-ROUTER = os.environ.get("RIGS_CLAUDE", "claude")
+ROUTER = os.environ.get("CREW_CLAUDE", "claude")
 
 
 def log(msg):
@@ -114,17 +114,17 @@ def launch_line():
 def start_claude(rpc, path, cwd, name):
     # A terminal filter needs an existing terminal, so filter on a label set
     # at launch. A daemon would subscribe to its whole team the same way.
-    ev = Events(path, labels={"rigs-seat": name})
+    ev = Events(path, labels={"crew-seat": name})
     ev.start()
     t0 = time.monotonic()
     run = rpc.call("terminal.run", line=launch_line(), cwd=cwd, name=name,
-                   labels={"rigs-seat": name}, no_parent=True, no_notify=True)
+                   labels={"crew-seat": name}, no_parent=True, no_notify=True)
     addr = run.get("address") or run.get("terminal", {}).get("address")
     log(f"{name}: started as {addr}: {json.dumps(run)[:160]}")
     ev.wait(status_is("idle"), 60, f"{name} to report idle")
     log(f"{name}: idle reported after {time.monotonic() - t0:.1f}s")
     # That first idle arrives before claude is even the foreground process, so
-    # it isn't readiness. Rigs will use the SessionStart hook; the spike waits
+    # it isn't readiness. Crew will use the SessionStart hook; the spike waits
     # for claude to be in the foreground and then relies on terminal.send.
     while True:
         fg = rpc.call("terminal.get", terminal=name).get("foreground") or {}
@@ -139,7 +139,7 @@ def start_claude(rpc, path, cwd, name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--session", default="rigs-spike")
+    ap.add_argument("--session", default="crew-spike")
     ap.add_argument("--cwd", default=os.getcwd())
     args = ap.parse_args()
     if args.session == "default":
@@ -153,7 +153,7 @@ def main():
     started = []
     try:
         # 1-4: start, send a line, exit.
-        name = "rigs-p0"
+        name = "crew-p0"
         started.append(name)
         ev = start_claude(rpc, path, args.cwd, name)
         t = rpc.call("terminal.get", terminal=name)
@@ -174,7 +174,7 @@ def main():
         log(f"exit detected after {time.monotonic() - t0:.1f}s: {e['data']}")
 
         # 5: a crash. kill -9 the claude process.
-        crash = "rigs-p0-crash"
+        crash = "crew-p0-crash"
         started.append(crash)
         ev2 = start_claude(rpc, path, args.cwd, crash)
         pid = rpc.call("terminal.get", terminal=crash)["foreground"]["pid"]
