@@ -514,6 +514,10 @@ in this order.
    Exit: a seat hitting a permission prompt, and a seat sending mail to the person, each raise one notification and
    change the tray icon on both platforms; when both are handled the icon goes back.
 
+   Exit check (Linux): passed 2026-12-11 with `scripts/e2e-tray.ts` (tray item, close to tray, one notification each,
+   icon change and return, tray Quit) and `scripts/e2e-app.ts`. Clicking a notification is checked by hand.
+   Mac: pending the owner (`docs/app.md`, Mac check).
+
 Out of phase 6: a native UI (see "Decisions so far"); Windows; code signing, notarization and auto-update; starting
 the daemon at login; starting or stopping teams from the app; any feature the page doesn't have beyond mail to the
 person.
