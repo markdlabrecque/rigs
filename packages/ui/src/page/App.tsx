@@ -2,6 +2,8 @@ import { Schema } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatResponse, UserMailResponse } from '../api.ts';
+import { parseHash } from './link.ts';
+import type { Target } from './link.ts';
 import { seatNotice, sendNote } from './notice.ts';
 import type { SeatState } from './notice.ts';
 import { runningTeams } from './teams.ts';
@@ -162,7 +164,7 @@ const MessageLog = (props: { readonly team: string }) => {
   );
 };
 
-const UserMail = () => {
+const UserMail = (props: { readonly mailId: number | undefined }) => {
   const { data, error } = usePoll('/api/user/messages', UserMailResponse);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const markDone = async (id: number) => {
@@ -182,6 +184,20 @@ const UserMail = () => {
       setFailure(error_ instanceof Error ? error_.message : String(error_));
     }
   };
+  const known = props.mailId !== undefined && data?.messages.some((message) => message.id === props.mailId) === true;
+  useEffect(() => {
+    const element = props.mailId === undefined || !known ? null : document.getElementById(`mail-${props.mailId}`);
+    if (element === null) {
+      return;
+    }
+    element.scrollIntoView({ block: 'center' });
+    element.classList.add('highlight');
+    const timer = setTimeout(() => element.classList.remove('highlight'), 2000);
+    return () => {
+      clearTimeout(timer);
+      element.classList.remove('highlight');
+    };
+  }, [props.mailId, known]);
   return (
     <section className="log">
       <h2>Mail to you</h2>
@@ -189,7 +205,7 @@ const UserMail = () => {
       {failure === undefined ? null : <div className="error">{failure}</div>}
       {data?.messages.length === 0 ? <p>No mail.</p> : null}
       {data?.messages.map((message) => (
-        <div className="msg" key={message.id}>
+        <div className="msg" id={`mail-${message.id}`} key={message.id}>
           <small>From {message.sender}</small>
           {message.body}
           <button type="button" className="done" onClick={() => void markDone(message.id)}>
@@ -205,6 +221,21 @@ export const App = () => {
   const seats = usePoll('/api/seats', SeatsResponse);
   const [team, setTeam] = useState<string | null>(null);
   const [seat, setSeat] = useState<string | null>(null);
+  const [target, setTarget] = useState<Target | undefined>(() => parseHash(location.hash));
+  useEffect(() => {
+    const onHash = () => setTarget(parseHash(location.hash));
+    addEventListener('hashchange', onHash);
+    return () => removeEventListener('hashchange', onHash);
+  }, []);
+  if (target?.kind === 'seat' && seats.data !== undefined) {
+    const wanted = target.seat;
+    const group = seats.data.teams.find((g) => g.seats.some((s) => s.seat === wanted));
+    if (group?.team !== undefined && group.team !== null) {
+      setTeam(group.team);
+      setSeat(wanted);
+      setTarget(undefined);
+    }
+  }
   const teams = seats.data === undefined ? [] : runningTeams(seats.data);
   const teamSeats = seats.data?.teams.find((group) => group.team === team)?.seats ?? [];
   const seatState = teamSeats.find((s) => s.seat === seat)?.state;
@@ -216,7 +247,7 @@ export const App = () => {
       </header>
       {seats.error === undefined ? null : <div className="error">{seats.error}</div>}
       <main>
-        <UserMail />
+        <UserMail mailId={target?.kind === 'mail' ? target.id : undefined} />
         <Picker
           title="Teams"
           items={teams.map((id) => ({ id }))}

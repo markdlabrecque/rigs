@@ -127,3 +127,7 @@ li button.seat-dead,
   display: block;
   margin-top: 0.3rem;
 }
+.msg.highlight {
+  outline: 2px solid #69c;
+  background: #def;
+}
