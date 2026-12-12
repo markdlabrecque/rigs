@@ -2,6 +2,7 @@ import { Schema } from 'effect';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ConversationResponse, MessagesResponse, SeatsResponse, SendToSeatResponse, UserMailResponse } from '../api.ts';
+import { useDesktop } from './desktop.ts';
 import { parseHash } from './link.ts';
 import type { Target } from './link.ts';
 import { seatNotice, sendNote } from './notice.ts';
@@ -164,8 +165,8 @@ const MessageLog = (props: { readonly team: string }) => {
   );
 };
 
-const UserMail = (props: { readonly mailId: number | undefined }) => {
-  const { data, error } = usePoll('/api/user/messages', UserMailResponse);
+const UserMail = (props: { readonly mailId: number | undefined } & Poll<typeof UserMailResponse.Type>) => {
+  const { data, error } = props;
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const markDone = async (id: number) => {
     try {
@@ -219,6 +220,8 @@ const UserMail = (props: { readonly mailId: number | undefined }) => {
 
 export const App = () => {
   const seats = usePoll('/api/seats', SeatsResponse);
+  const mail = usePoll('/api/user/messages', UserMailResponse);
+  useDesktop(seats.data, mail.data);
   const [team, setTeam] = useState<string | null>(null);
   const [seat, setSeat] = useState<string | null>(null);
   const [target, setTarget] = useState<Target | undefined>(() => parseHash(location.hash));
@@ -247,7 +250,7 @@ export const App = () => {
       </header>
       {seats.error === undefined ? null : <div className="error">{seats.error}</div>}
       <main>
-        <UserMail mailId={target?.kind === 'mail' ? target.id : undefined} />
+        <UserMail mailId={target?.kind === 'mail' ? target.id : undefined} data={mail.data} error={mail.error} />
         <Picker
           title="Teams"
           items={teams.map((id) => ({ id }))}

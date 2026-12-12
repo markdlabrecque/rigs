@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@rigs/api": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-notification": "2.8.1",
     "effect": "4.2.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
