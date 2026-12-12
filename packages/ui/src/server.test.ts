@@ -77,6 +77,17 @@ describe('POST /api/seats/:seat/messages', () => {
     });
   });
 
+  it('passes a seat name with an encoded percent sign to the daemon once decoded', async () => {
+    await withServer(async ({ port, seen }) => {
+      const res = await post(
+        `http://127.0.0.1:${port}/api/seats/a%2541%40t/messages`,
+        JSON.stringify({ body: 'hello' }),
+      );
+      expect(res.status).toBe(200);
+      expect(seen).toEqual([{ from: 'user', to: 'a%41@t', body: 'hello' }]);
+    });
+  });
+
   it('accepts a content type with parameters and a matching origin', async () => {
     await withServer(async ({ url, port, seen }) => {
       const res = await post(url, JSON.stringify({ body: 'hi' }), {
