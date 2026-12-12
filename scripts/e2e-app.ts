@@ -37,7 +37,7 @@ const { findItem, quitFromTray, hyprClose } = makeTray(h);
 const team = 'duo';
 const seatA = `alpha@${team}`;
 const seatB = `beta@${team}`;
-const appBinary = join(h.root, 'packages/app/src-tauri/target/release/rigs-app');
+const appBinary = join(h.root, 'packages/app/src-tauri/target/release/crew-app');
 
 const alive = (pid: number): boolean => {
   try {
