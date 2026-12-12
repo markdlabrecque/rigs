@@ -1,6 +1,6 @@
 import { Context, Data } from 'effect';
 import type { Effect, Stream } from 'effect';
-import type { SeatEvent } from '@rigs/core';
+import type { SeatEvent } from '@crew/core';
 
 /** A terminal host call failed: the socket, the host's own error, or a reply that did not decode. */
 export class HostError extends Data.TaggedError('HostError')<{
@@ -40,4 +40,4 @@ export interface TerminalHostShape {
   readonly kill: (seat: string) => Effect.Effect<void, HostError>;
 }
 
-export class TerminalHost extends Context.Service<TerminalHost, TerminalHostShape>()('rigs/daemon/host/TerminalHost') {}
+export class TerminalHost extends Context.Service<TerminalHost, TerminalHostShape>()('crew/daemon/host/TerminalHost') {}

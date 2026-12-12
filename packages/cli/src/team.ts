@@ -1,13 +1,13 @@
-import { resolveSocketPath } from '@rigs/api/schemas';
-import { loadTeamSpec } from '@rigs/core';
-import type { TeamSpecOverrides } from '@rigs/core';
+import { resolveSocketPath } from '@crew/api/schemas';
+import { loadTeamSpec } from '@crew/core';
+import type { TeamSpecOverrides } from '@crew/core';
 import { Effect } from 'effect';
 
-import { makeClient, withDaemon } from '@rigs/api/client';
+import { makeClient, withDaemon } from '@crew/api/client';
 
-export const upUsage = 'usage: rig up <spec> [--cwd <folder>] [--team <name>]';
-export const downUsage = 'usage: rig down <team>';
-export const psUsage = 'usage: rig ps [--seat <seat>]';
+export const upUsage = 'usage: crew up <spec> [--cwd <folder>] [--team <name>]';
+export const downUsage = 'usage: crew down <team>';
+export const psUsage = 'usage: crew ps [--seat <seat>]';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -26,7 +26,7 @@ const finish = async (command: string, socket: string, run: () => Promise<Outcom
     return outcome.code;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`rig: ${command} failed (daemon socket ${socket}): ${reason}\n`);
+    process.stderr.write(`crew: ${command} failed (daemon socket ${socket}): ${reason}\n`);
     return 1;
   }
 };
@@ -36,7 +36,7 @@ const up = (spec: string, overrides: TeamSpecOverrides, socket: string) =>
     const client = yield* makeClient;
     const decoded = yield* loadTeamSpec(spec, overrides).pipe(Effect.result);
     if (decoded._tag === 'Failure') {
-      return { out: '', err: `rig: ${decoded.failure.message}\n`, code: 1 } satisfies Outcome;
+      return { out: '', err: `crew: ${decoded.failure.message}\n`, code: 1 } satisfies Outcome;
     }
     const result = yield* client.teams.up({ payload: decoded.success }).pipe(
       Effect.map((value) => ({ ok: true as const, value })),
@@ -45,7 +45,7 @@ const up = (spec: string, overrides: TeamSpecOverrides, socket: string) =>
       }),
     );
     if (!result.ok) {
-      return { out: '', err: `rig: up failed: ${result.message}\n`, code: 1 } satisfies Outcome;
+      return { out: '', err: `crew: up failed: ${result.message}\n`, code: 1 } satisfies Outcome;
     }
     const lines: Array<string> = [];
     const warnings: Array<string> = [];
@@ -61,10 +61,10 @@ const up = (spec: string, overrides: TeamSpecOverrides, socket: string) =>
     for (const seat of seats) {
       lines.push(`${seat.seat} ${seat.state} ${seat.outcome}`);
       if (seat.outcome === 'fresh_after_failed_resume') {
-        notes.push(`rig: ${seat.seat} could not resume; started fresh`);
+        notes.push(`crew: ${seat.seat} could not resume; started fresh`);
       }
       if (seat.state === 'blocked') {
-        warnings.push(`rig: ${seat.seat} is blocked: trust the folder ${seat.cwd}`);
+        warnings.push(`crew: ${seat.seat} is blocked: trust the folder ${seat.cwd}`);
       }
     }
     return {
@@ -74,7 +74,7 @@ const up = (spec: string, overrides: TeamSpecOverrides, socket: string) =>
     } satisfies Outcome;
   }).pipe((effect) => withDaemon(socket, effect));
 
-/** `rig up <spec>`: resolves to the exit code. */
+/** `crew up <spec>`: resolves to the exit code. */
 export const runUp = async (args: ReadonlyArray<string>, env: Env) => {
   let cwd: string | undefined;
   let team: string | undefined;
@@ -126,7 +126,7 @@ const down = (team: string, socket: string) =>
     }),
   );
 
-/** `rig down <team>`: resolves to the exit code. */
+/** `crew down <team>`: resolves to the exit code. */
 export const runDown = async (args: ReadonlyArray<string>, env: Env) => {
   const [team] = args;
   if (team === undefined) {
@@ -169,13 +169,13 @@ const seatGuidance = (seat: string, socket: string) =>
           return { out, err: '', code: 0 } satisfies Outcome;
         }),
         Effect.catchTag('SeatNotFound', (e) =>
-          Effect.succeed({ out: '', err: `rig: unknown seat ${e.seat}\n`, code: 1 } satisfies Outcome),
+          Effect.succeed({ out: '', err: `crew: unknown seat ${e.seat}\n`, code: 1 } satisfies Outcome),
         ),
       );
     }),
   );
 
-/** `rig ps [--seat <seat>]`: resolves to the exit code. */
+/** `crew ps [--seat <seat>]`: resolves to the exit code. */
 export const runPs = async (args: ReadonlyArray<string>, env: Env) => {
   const socket = resolveSocketPath(env);
   const flag = args.indexOf('--seat');

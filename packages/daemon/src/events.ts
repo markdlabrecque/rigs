@@ -1,11 +1,11 @@
 import { Context, Deferred, Duration, Effect, Fiber, Layer, Queue, Scope, Stream } from 'effect';
-import { Inbox } from '@rigs/core';
-import type { SeatEvent } from '@rigs/core';
+import { Inbox } from '@crew/core';
+import type { SeatEvent } from '@crew/core';
 
 import { TerminalHost } from './host/index.ts';
 
 /** The only text the doorbell types. It never carries a message body. */
-export const DOORBELL_LINE = '[rig] You have new messages.';
+export const DOORBELL_LINE = '[crew] You have new messages.';
 
 /** hc statuses that mean the seat is waiting for input. */
 const READY = new Set(['idle', 'done']);
@@ -164,7 +164,7 @@ const makeFollower = ({ wakingTimeout, redeliveryTimeout }: Timeouts) =>
  * one consumer fiber, so they are applied one at a time, in the order they arrived. A turn end that leaves mail
  * waiting rings the doorbell, and every ring starts a timeout that puts the seat back to idle if no turn starts.
  */
-export class SeatFollower extends Context.Service<SeatFollower>()('rigs/daemon/SeatFollower', {
+export class SeatFollower extends Context.Service<SeatFollower>()('crew/daemon/SeatFollower', {
   make: makeFollower({ wakingTimeout: DEFAULT_WAKING_TIMEOUT, redeliveryTimeout: DEFAULT_REDELIVERY_TIMEOUT }),
 }) {
   static readonly layer = Layer.effect(

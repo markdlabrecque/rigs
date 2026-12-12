@@ -91,7 +91,7 @@ export const TeamsGroup = HttpApiGroup.make('teams').add(
   }),
 );
 
-export const RigsApi = HttpApi.make('rigs')
+export const CrewApi = HttpApi.make('crew')
   .add(MessagesGroup)
   .add(InboxGroup)
   .add(HooksGroup)

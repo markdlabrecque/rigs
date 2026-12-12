@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from 'effect/http-api';
 import { Clock, Effect, Layer } from 'effect';
-import { RigsApi } from '@rigs/api/http';
-import { AccountNeedsLauncher, InboxMessageNotFound, SeatNotFound, InboxWrongState } from '@rigs/api/schemas';
+import { CrewApi } from '@crew/api/http';
+import { AccountNeedsLauncher, InboxMessageNotFound, SeatNotFound, InboxWrongState } from '@crew/api/schemas';
 import type {
   PostToolUseInput,
   DownRequest,
@@ -10,10 +10,10 @@ import type {
   SessionStartInput,
   StopInput,
   UpRequest,
-} from '@rigs/api/schemas';
-import { Inbox } from '@rigs/core';
-import type { Account } from '@rigs/core';
-import type { MessageRow, SeatRow } from '@rigs/core';
+} from '@crew/api/schemas';
+import { Inbox } from '@crew/core';
+import type { Account } from '@crew/core';
+import type { MessageRow, SeatRow } from '@crew/core';
 
 import { readFileSync } from 'node:fs';
 
@@ -37,7 +37,7 @@ export const sendMessage = Effect.fn('handlers.send')(function* (request: SendRe
 });
 
 const formatMail = (mail: ReadonlyArray<MessageRow>): string =>
-  mail.map((message) => `[rig] Message ${message.id} from ${message.sender}:\n${message.body}`).join('\n\n');
+  mail.map((message) => `[crew] Message ${message.id} from ${message.sender}:\n${message.body}`).join('\n\n');
 
 /** The seat's delivered and claimed mail, oldest first. Queued mail becomes delivered. */
 export const listInbox = Effect.fn('handlers.listInbox')(function* (seat: string) {
@@ -203,7 +203,7 @@ export const resumeSeat = Effect.fn('handlers.resumeSeat')(function* (
 });
 
 /**
- * Resumes every dead seat of a team whose latest session has a Claude session id and was not stopped by `rig down`.
+ * Resumes every dead seat of a team whose latest session has a Claude session id and was not stopped by `crew down`.
  * A pinned seat without the launcher is skipped with a warning; a resume that ends dead is left dead. One seat's
  * failure never stops the rest.
  */
@@ -216,7 +216,7 @@ export const restoreSeats = Effect.fn('handlers.restoreSeats')(function* () {
     }
     const name = snapshot.name;
     yield* Effect.gen(function* () {
-      // Re-read: earlier resumes can take minutes, and a rig up may have resumed this seat meanwhile.
+      // Re-read: earlier resumes can take minutes, and a crew up may have resumed this seat meanwhile.
       const row = yield* inbox.seat(name);
       if (row === undefined || row.state !== 'dead' || row.team === null) {
         return;
@@ -230,13 +230,13 @@ export const restoreSeats = Effect.fn('handlers.restoreSeats')(function* () {
       if (sessionId === undefined) {
         return;
       }
-      if (row.account !== null && config.env['RIGS_CLAUDE'] === undefined) {
-        yield* Effect.logWarning(`not resuming ${row.name}: its account pin needs RIGS_CLAUDE to be set`);
+      if (row.account !== null && config.env['CREW_CLAUDE'] === undefined) {
+        yield* Effect.logWarning(`not resuming ${row.name}: its account pin needs CREW_CLAUDE to be set`);
         return;
       }
       const resumed = yield* resumeSeat(row, team, sessionId, row.cwd);
       if (resumed.state === 'dead') {
-        yield* Effect.logWarning(`resume of ${row.name} ended dead; it stays dead until rig up`);
+        yield* Effect.logWarning(`resume of ${row.name} ended dead; it stays dead until crew up`);
         return;
       }
       yield* Effect.logInfo(`resumed ${row.name} (${resumed.state})`);
@@ -286,11 +286,11 @@ export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
       seat.row === undefined &&
       (seat.resume === undefined ? seat.account : (seat.resume.row.account ?? undefined)) !== undefined,
   );
-  if (pinned.length > 0 && config.env['RIGS_CLAUDE'] === undefined) {
+  if (pinned.length > 0 && config.env['CREW_CLAUDE'] === undefined) {
     return yield* new AccountNeedsLauncher({
       seats: pinned.map((seat) => seat.address),
       message:
-        'an account pin needs RIGS_CLAUDE (the launcher) to be set for the daemon: plain claude does not accept --work or --personal',
+        'an account pin needs CREW_CLAUDE (the launcher) to be set for the daemon: plain claude does not accept --work or --personal',
     });
   }
   const startFresh = (seat: PlannedSeat) =>
@@ -302,7 +302,7 @@ export const up = Effect.fn('handlers.up')(function* (spec: UpRequest) {
       const guidance = buildGuidance({
         address: seat.address,
         teammates: planned.flatMap((other) => (other === seat ? [] : [other.address])),
-        rigPath: config.rigPath,
+        crewPath: config.crewPath,
         roleText,
       });
       return yield* startSeat({
@@ -425,7 +425,7 @@ export const teamMessages = Effect.fn('handlers.teamMessages')(function* (team: 
 });
 
 // An unknown seat is a declared 404; other errors (host or database failures) become 500s.
-const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
+const MessagesLive = HttpApiBuilder.group(CrewApi, 'messages', (handlers) =>
   handlers.handle('send', ({ payload }) =>
     sendMessage(payload).pipe(Effect.catchIf((e) => e._tag !== 'SeatNotFound', Effect.die)),
   ),
@@ -435,20 +435,20 @@ const isUndeclared = <E extends { readonly _tag: string }>(
   error: E,
 ): error is Exclude<E, InboxMessageNotFound | InboxWrongState> =>
   error._tag !== 'InboxMessageNotFound' && error._tag !== 'InboxWrongState';
-const InboxLive = HttpApiBuilder.group(RigsApi, 'inbox', (handlers) =>
+const InboxLive = HttpApiBuilder.group(CrewApi, 'inbox', (handlers) =>
   handlers
     .handle('list', ({ query }) => listInbox(query.seat).pipe(Effect.orDie))
     .handle('claim', ({ payload }) => claimMessage(payload).pipe(Effect.catchIf(isUndeclared, Effect.die)))
     .handle('done', ({ payload }) => doneMessage(payload).pipe(Effect.catchIf(isUndeclared, Effect.die))),
 );
-const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
+const HooksLive = HttpApiBuilder.group(CrewApi, 'hooks', (handlers) =>
   handlers
     .handle('promptSubmit', ({ query }) => promptSubmit(query.seat).pipe(Effect.orDie))
     .handle('postToolUse', ({ query, payload }) => postToolUse(query.seat, payload).pipe(Effect.orDie))
     .handle('sessionStart', ({ query, payload }) => sessionStart(query.seat, payload).pipe(Effect.orDie))
     .handle('stop', ({ query, payload }) => stop(query.seat, payload).pipe(Effect.orDie)),
 );
-const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
+const SeatsLive = HttpApiBuilder.group(CrewApi, 'seats', (handlers) =>
   handlers
     .handle('ps', () => ps().pipe(Effect.orDie))
     .handle('get', ({ params }) =>
@@ -456,7 +456,7 @@ const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
     ),
 );
 
-const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
+const TeamsLive = HttpApiBuilder.group(CrewApi, 'teams', (handlers) =>
   handlers
     .handle('up', ({ payload }) =>
       up(payload).pipe(

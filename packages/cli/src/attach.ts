@@ -1,9 +1,9 @@
-import { resolveHcSession } from '@rigs/api/schemas';
-import { hcName } from '@rigs/core';
+import { resolveHcSession } from '@crew/api/schemas';
+import { hcName } from '@crew/core';
 
-export const attachUsage = 'usage: rig attach <seat>';
+export const attachUsage = 'usage: crew attach <seat>';
 
-/** `rig attach <seat>`: runs `hc attach <seat>` on the terminal and resolves to hc's exit code. */
+/** `crew attach <seat>`: runs `hc attach <seat>` on the terminal and resolves to hc's exit code. */
 export const attach = async (args: ReadonlyArray<string>, env: Readonly<Record<string, string | undefined>>) => {
   const [seat] = args;
   if (seat === undefined) {
@@ -21,7 +21,7 @@ export const attach = async (args: ReadonlyArray<string>, env: Readonly<Record<s
     return await proc.exited;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`rig: cannot run hc: ${reason}\n`);
+    process.stderr.write(`crew: cannot run hc: ${reason}\n`);
     return 1;
   }
 };

@@ -1,5 +1,5 @@
-import { makeClient, withDaemon } from '@rigs/api/client';
-import { USER_SENDER } from '@rigs/api/schemas';
+import { makeClient, withDaemon } from '@crew/api/client';
+import { USER_SENDER } from '@crew/api/schemas';
 import { Effect, Schema } from 'effect';
 import {
   ConversationResponse,
@@ -16,9 +16,9 @@ import { readTranscript } from './transcript.ts';
 export const DEFAULT_UI_PORT = 7420;
 const HOSTNAME = '127.0.0.1';
 
-/** The port from `RIGS_UI_PORT` (an integer 0-65535), else 7420. */
+/** The port from `CREW_UI_PORT` (an integer 0-65535), else 7420. */
 export const resolveUiPort = (env: Readonly<Record<string, string | undefined>>) => {
-  const raw = env['RIGS_UI_PORT'];
+  const raw = env['CREW_UI_PORT'];
   if (raw === undefined || !/^\d+$/.test(raw.trim())) {
     return DEFAULT_UI_PORT;
   }

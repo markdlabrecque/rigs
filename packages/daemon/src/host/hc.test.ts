@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@effect/vitest';
 import { Effect, Schema, Stream } from 'effect';
 
-import { hcName } from '@rigs/core';
+import { hcName } from '@crew/core';
 
 import { hcSocketPath, makeHcHost, toSeatEvent } from './hc.ts';
 import type { Json } from './hc-rpc.ts';
@@ -55,7 +55,7 @@ const status = (state: string) => ({ terminal: 't1', type: 'status', data: { sta
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'rigs-hc-'));
+  dir = mkdtempSync(join(tmpdir(), 'crew-hc-'));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -90,7 +90,7 @@ describe('HcTerminalHost', () => {
       expect(run).toMatchObject({
         cwd: '/work',
         name: 'dev',
-        labels: { 'rigs-seat': 'dev' },
+        labels: { 'crew-seat': 'dev' },
         no_parent: true,
         no_notify: true,
       });
@@ -129,7 +129,7 @@ describe('HcTerminalHost', () => {
       expect(events.at(-1)).toEqual({ _tag: 'Finished', exitCode: null });
       expect(toSeatEvent({ type: 'finished', data: { exit_code: 2 } })).toEqual({ _tag: 'Finished', exitCode: 2 });
       const subscribe = fake.requests.find((r) => r.method === 'events.subscribe');
-      expect(subscribe?.params).toEqual({ labels: { 'rigs-seat': 'dev' } });
+      expect(subscribe?.params).toEqual({ labels: { 'crew-seat': 'dev' } });
     }).pipe(Effect.scoped),
   );
 
@@ -192,7 +192,7 @@ describe('toSeatEvent', () => {
 
 describe('hcSocketPath', () => {
   it('uses the runtime dir and session', () => {
-    expect(hcSocketPath({ XDG_RUNTIME_DIR: '/run/u', HC_SESSION: 'rigs' })).toBe('/run/u/herdr-core/rigs.sock');
+    expect(hcSocketPath({ XDG_RUNTIME_DIR: '/run/u', HC_SESSION: 'crew' })).toBe('/run/u/herdr-core/crew.sock');
   });
 });
 

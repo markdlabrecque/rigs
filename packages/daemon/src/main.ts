@@ -6,9 +6,9 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { HttpRouter } from 'effect/http';
 import { Effect, Layer } from 'effect';
 import type { Duration } from 'effect';
-import { RigsApi } from '@rigs/api/http';
-import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
-import { Inbox, InboxMigrations } from '@rigs/core';
+import { CrewApi } from '@crew/api/http';
+import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@crew/api/schemas';
+import { Inbox, InboxMigrations } from '@crew/core';
 
 import { DEFAULT_REDELIVERY_TIMEOUT, DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
 import { HandlersLive, restoreSeats } from './handlers.ts';
@@ -19,23 +19,23 @@ import { writeHookSettings } from './settings.ts';
 const env = process.env;
 const socket = resolveSocketPath(env);
 const stateDir = resolveStateDir(env);
-// Seats live in a Rigs-owned hc session, never the person's default one.
+// Seats live in a Crew-owned hc session, never the person's default one.
 const hcEnv = { ...env, HC_SESSION: resolveHcSession(env) };
 
-const rigPath = env['RIG_BIN'] ?? Bun.which('rig') ?? '';
-if (!isAbsolute(rigPath)) {
+const crewPath = env['CREW_BIN'] ?? Bun.which('crew') ?? '';
+if (!isAbsolute(crewPath)) {
   process.stderr.write(
-    'rigs-daemon: cannot find the rig binary. Set RIG_BIN to its absolute path, or put rig on PATH.\n',
+    'crew-daemon: cannot find the crew binary. Set CREW_BIN to its absolute path, or put crew on PATH.\n',
   );
   process.exit(1);
 }
 
-const settingsFile = writeHookSettings(stateDir, { hookBinary: env['RIG_HOOK'] ?? 'rig-hook', rigPath, socket });
+const settingsFile = writeHookSettings(stateDir, { hookBinary: env['CREW_HOOK'] ?? 'crew-hook', crewPath, socket });
 
 // A socket file left by a crashed daemon would make the bind fail.
 rmSync(socket, { force: true });
 
-const Database = InboxMigrations.pipe(Layer.provideMerge(SqliteClient.layer({ filename: join(stateDir, 'rigs.db') })));
+const Database = InboxMigrations.pipe(Layer.provideMerge(SqliteClient.layer({ filename: join(stateDir, 'crew.db') })));
 const InboxLive = Inbox.layer.pipe(Layer.provideMerge(Database));
 const HostLive = HcTerminalHost({ socketPath: hcSocketPath(hcEnv) });
 /** A positive finite number of milliseconds from the environment, else the fallback. */
@@ -44,11 +44,11 @@ const durationFromEnv = (name: string, fallback: Duration.Input): Duration.Input
   return Number.isFinite(ms) && ms > 0 ? ms : fallback;
 };
 const FollowerLive = SeatFollower.layerWith({
-  wakingTimeout: durationFromEnv('RIGS_WAKING_TIMEOUT_MS', DEFAULT_WAKING_TIMEOUT),
-  redeliveryTimeout: durationFromEnv('RIGS_REDELIVERY_TIMEOUT_MS', DEFAULT_REDELIVERY_TIMEOUT),
+  wakingTimeout: durationFromEnv('CREW_WAKING_TIMEOUT_MS', DEFAULT_WAKING_TIMEOUT),
+  redeliveryTimeout: durationFromEnv('CREW_REDELIVERY_TIMEOUT_MS', DEFAULT_REDELIVERY_TIMEOUT),
 }).pipe(
   Layer.provideMerge(
-    Layer.mergeAll(InboxLive, HostLive, Layer.succeed(LaunchConfig, { settingsFile, socket, rigPath, env: hcEnv })),
+    Layer.mergeAll(InboxLive, HostLive, Layer.succeed(LaunchConfig, { settingsFile, socket, crewPath, env: hcEnv })),
   ),
 );
 
@@ -57,12 +57,12 @@ const ReconcileLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const follower = yield* SeatFollower;
     yield* follower.reconcile;
-    // Runs in the background so the socket opens at once and `rig daemon start`'s 10 s wait is met.
+    // Runs in the background so the socket opens at once and `crew daemon start`'s 10 s wait is met.
     yield* Effect.forkScoped(restoreSeats());
   }),
 ).pipe(Layer.provideMerge(FollowerLive));
 
-const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+const ApiLive = HttpApiBuilder.layer(CrewApi).pipe(Layer.provide(HandlersLive));
 
 const ServerLive = HttpRouter.serve(ApiLive).pipe(
   Layer.provide(BunHttpServer.layer({ unix: socket })),

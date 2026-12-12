@@ -8,13 +8,13 @@ describe('notificationOf', () => {
   it('names a blocked seat and tells how to answer it', () => {
     const n = notificationOf({ kind: 'seat', key: 'k', seat: 'a-0', team: 'a', state: 'blocked' }, { messages: [] });
     expect(n.title).toBe('a-0 is blocked');
-    expect(n.body).toContain('rig attach a-0');
+    expect(n.body).toContain('crew attach a-0');
   });
 
   it('names a dead seat', () => {
     const n = notificationOf({ kind: 'seat', key: 'k', seat: 'a-0', team: 'a', state: 'dead' }, { messages: [] });
     expect(n.title).toBe('a-0 is dead');
-    expect(n.body).toContain('rig up');
+    expect(n.body).toContain('crew up');
   });
 
   it('uses the sender and the first line of the mail', () => {

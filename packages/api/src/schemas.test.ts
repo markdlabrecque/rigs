@@ -8,6 +8,8 @@ import {
   InboxWrongState,
   PostToolUseReply,
   resolveHcSession,
+  resolveSocketPath,
+  resolveStateDir,
   SessionStartInput,
   SessionStartReply,
   StopInput,
@@ -19,9 +21,18 @@ import {
 const base = { session_id: 's1', transcript_path: '/t.jsonl', cwd: '/w', prompt_id: 'p1' };
 
 describe('resolveHcSession', () => {
-  it('uses HC_SESSION, else rigs', () => {
+  it('uses HC_SESSION, else crew', () => {
     expect(resolveHcSession({ HC_SESSION: 'x' })).toBe('x');
-    expect(resolveHcSession({})).toBe('rigs');
+    expect(resolveHcSession({})).toBe('crew');
+  });
+});
+
+describe('resolveSocketPath and resolveStateDir', () => {
+  it('names the socket crew.sock and the state folder crew', () => {
+    expect(resolveSocketPath({ CREW_SOCKET: '/s' })).toBe('/s');
+    expect(resolveSocketPath({}).endsWith('/crew.sock')).toBe(true);
+    expect(resolveStateDir({ XDG_STATE_HOME: '/x' })).toBe('/x/crew');
+    expect(resolveStateDir({ CREW_STATE_DIR: '/d' })).toBe('/d');
   });
 });
 

@@ -3,21 +3,21 @@
  * End to end: the busy-to-idle race with two real seats. Runs against real Claude Code and hc, so it is not part of
  * `bun run check` or CI. Run it from the repository root (Linux: the hook wrapper uses GNU `date +%s%3N`):
  *
- *   RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-race.ts
+ *   CREW_CLAUDE=~/bin/claude-router bun scripts/e2e-race.ts
  *
  * Environment:
- *   RIGS_CLAUDE            the command that starts Claude Code (default `claude`).
- *   RIGS_E2E_TRUSTED_DIR   a folder already trusted in the seats' account (default: this repository).
- *   RIGS_E2E_ROUNDS        how many race rounds to run (default 10).
+ *   CREW_CLAUDE            the command that starts Claude Code (default `claude`).
+ *   CREW_E2E_TRUSTED_DIR   a folder already trusted in the seats' account (default: this repository).
+ *   CREW_E2E_ROUNDS        how many race rounds to run (default 10).
  *
  * Seats are launched through a wrapper that adds `--permission-mode default` and allows only `sleep` and the
- * `rig-send` wrapper, so the race needs no prompts and the blocked case gets a reliable one. Hooks run through a
+ * `crew-send` wrapper, so the race needs no prompts and the blocked case gets a reliable one. Hooks run through a
  * wrapper that logs every call's start and end time and whether it handed over mail.
  *
  * Checks:
- *   1. Race: seats `a` and `b` each run a turn of sleeps and `rig send`s to the other, while the script sends one
+ *   1. Race: seats `a` and `b` each run a turn of sleeps and `crew send`s to the other, while the script sends one
  *      more message at a random moment. Each round waits until both seats are idle with nothing queued. A message
- *      still queued when the seats have gone quiet is lost. Repeated RIGS_E2E_ROUNDS times.
+ *      still queued when the seats have gone quiet is lost. Repeated CREW_E2E_ROUNDS times.
  *   2. Blocked: a message to a seat on a permission prompt stays queued and no doorbell is typed; it is delivered
  *      once the prompt is answered.
  *   3. Esc: a message waiting while a turn is interrupted with Esc is delivered by the doorbell.
@@ -31,9 +31,9 @@ import { join } from 'node:path';
 import { hcName } from '../packages/core/src/seat.ts';
 import { countOf, DOORBELL, log, makeHarness, sleep, stateOf } from './e2e-lib.ts';
 
-const roundsText = process.env['RIGS_E2E_ROUNDS'] ?? '10';
+const roundsText = process.env['CREW_E2E_ROUNDS'] ?? '10';
 if (!/^[1-9]\d*$/.test(roundsText)) {
-  throw new Error(`RIGS_E2E_ROUNDS must be a positive whole number, got ${JSON.stringify(roundsText)}`);
+  throw new Error(`CREW_E2E_ROUNDS must be a positive whole number, got ${JSON.stringify(roundsText)}`);
 }
 const rounds = Number(roundsText);
 const h = makeHarness({ name: 'race' });
@@ -51,35 +51,35 @@ const writeScript = (name: string, text: string): string => {
   return path;
 };
 
-// `rig send` with the daemon's socket, for the seats to call.
+// `crew send` with the daemon's socket, for the seats to call.
 const sendScript = writeScript(
-  'rig-send',
-  `#!/bin/sh\nRIGS_SOCKET=${shellQuote(h.socket)} exec ${shellQuote(h.rigBinary)} send "$@"\n`,
+  'crew-send',
+  `#!/bin/sh\nCREW_SOCKET=${shellQuote(h.socket)} exec ${shellQuote(h.crewBinary)} send "$@"\n`,
 );
 
-// The launcher wrapper: default permission mode, and only `sleep` and `rig-send` allowed without a prompt.
+// The launcher wrapper: default permission mode, and only `sleep` and `crew-send` allowed without a prompt.
 const launcher = writeScript(
   'claude-launch',
-  `#!/bin/sh\nexec ${shellQuote(process.env['RIGS_CLAUDE'] ?? 'claude')} "$@" --permission-mode default ` +
+  `#!/bin/sh\nexec ${shellQuote(process.env['CREW_CLAUDE'] ?? 'claude')} "$@" --permission-mode default ` +
     `--allowedTools 'Bash(sleep:*)' ${shellQuote(`Bash(${sendScript}:*)`)}\n`,
 );
-h.env['RIGS_CLAUDE'] = launcher;
+h.env['CREW_CLAUDE'] = launcher;
 
 // The hook wrapper: logs `<seat> <mode> <start ms> <end ms> <mail|empty|error|forced>` for every call. For the
 // stopcheck seat, every Stop waits STOP_DELAY_S first and the first one blocks on its own.
 const hookLog = join(h.tempDir, 'hooks.log');
 const stopMark = join(h.tempDir, 'stop-blocked-once');
-h.env['RIG_HOOK'] = writeScript(
-  'rig-hook-timed',
+h.env['CREW_HOOK'] = writeScript(
+  'crew-hook-timed',
   `#!/bin/sh
 log=${shellQuote(hookLog)}
 start=$(date +%s%3N)
 input=$(cat)
-if [ "$1" = stop ] && [ "$RIGS_SEAT" = stopcheck@race ]; then
+if [ "$1" = stop ] && [ "$CREW_SEAT" = stopcheck@race ]; then
   sleep ${STOP_DELAY_S}
   if [ ! -e ${shellQuote(stopMark)} ]; then
     : > ${shellQuote(stopMark)}
-    echo "$RIGS_SEAT $1 $start $(date +%s%3N) forced" >> "$log"
+    echo "$CREW_SEAT $1 $start $(date +%s%3N) forced" >> "$log"
     echo '{"decision":"block","reason":"[e2e] This stop was blocked once on purpose. Reply with the single word again."}'
     exit 0
   fi
@@ -88,7 +88,7 @@ out=$(printf '%s' "$input" | ${shellQuote(h.hookBinary)} "$@")
 code=$?
 end=$(date +%s%3N)
 if [ $code -ne 0 ]; then got=error; elif [ "$out" = '{}' ]; then got=empty; else got=mail; fi
-echo "$RIGS_SEAT $1 $start $end $got" >> "$log"
+echo "$CREW_SEAT $1 $start $end $got" >> "$log"
 printf '%s\\n' "$out"
 exit $code
 `,
@@ -125,7 +125,7 @@ interface Message {
 
 let db: Database | undefined;
 const database = (): Database => {
-  db ??= new Database(join(h.stateDir, 'rigs.db'));
+  db ??= new Database(join(h.stateDir, 'crew.db'));
   return db;
 };
 h.onCleanup(() => db?.close());
@@ -137,7 +137,7 @@ const messageState = (body: string): string | undefined => messages().find((m) =
 
 /** Types a prompt into a seat the way a person would (hc's `send`: paste, then Enter). */
 const prompt = (seat: string, text: string) => h.run(['hc', 'send', hcName(seat), text]);
-const sendAsUser = (seat: string, body: string) => h.run([h.rigBinary, 'send', seat, body]);
+const sendAsUser = (seat: string, body: string) => h.run([h.crewBinary, 'send', seat, body]);
 
 const isReady = (status: string | undefined) => status === 'idle' || status === 'done';
 
@@ -172,7 +172,7 @@ const raceCase = async () => {
         `Race round ${round}. Run these Bash commands one at a time, in order, each as its own tool call, with no ` +
           `commentary: \`sleep ${randomInt(3)}\`, then \`${sendScript} ${other} ${first}\`, then ` +
           `\`sleep ${randomInt(3)}\`, then \`${sendScript} ${other} ${second}\`. Then reply with the single word done. ` +
-          `Messages from [rig] need no action: reply to them with the single word noted.`,
+          `Messages from [crew] need no action: reply to them with the single word noted.`,
       );
     });
     await Promise.all(prompts);
@@ -296,7 +296,7 @@ interface StatusEvent {
 /** Follows hc's status events for a seat, stamping each with the time it was read. */
 const recordStatuses = (seat: string) => {
   const events: Array<StatusEvent> = [];
-  const proc = Bun.spawn(['hc', 'events', '--json', '--label', `rigs-seat=${hcName(seat)}`], {
+  const proc = Bun.spawn(['hc', 'events', '--json', '--label', `crew-seat=${hcName(seat)}`], {
     env: h.env,
     stdout: 'pipe',
     stderr: 'ignore',
@@ -370,7 +370,7 @@ await h.main(async () => {
     TEAM,
     ['a', 'b', 'stopcheck'].map((name) => ({ name, cwd: h.trustedDir })),
   );
-  log(`rig up in ${h.trustedDir}: exit ${started.code} ${started.out}`);
+  log(`crew up in ${h.trustedDir}: exit ${started.code} ${started.out}`);
   for (const seat of [A, B, STOPCHECK]) {
     await h.waitReady(seat);
   }

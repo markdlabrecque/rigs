@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from '@effect/vitest';
-import { InboxMessageRequest } from '@rigs/api/schemas';
+import { InboxMessageRequest } from '@crew/api/schemas';
 import { Schema } from 'effect';
 import { resolveUiPort, serveUi } from './server.ts';
 
@@ -10,18 +10,18 @@ describe('resolveUiPort', () => {
   it('defaults to 7420', () => {
     expect(resolveUiPort({})).toBe(7420);
   });
-  it('reads RIGS_UI_PORT', () => {
-    expect(resolveUiPort({ RIGS_UI_PORT: '8123' })).toBe(8123);
+  it('reads CREW_UI_PORT', () => {
+    expect(resolveUiPort({ CREW_UI_PORT: '8123' })).toBe(8123);
   });
   it('ignores a bad value', () => {
-    expect(resolveUiPort({ RIGS_UI_PORT: 'abc' })).toBe(7420);
-    expect(resolveUiPort({ RIGS_UI_PORT: '99999' })).toBe(7420);
+    expect(resolveUiPort({ CREW_UI_PORT: 'abc' })).toBe(7420);
+    expect(resolveUiPort({ CREW_UI_PORT: '99999' })).toBe(7420);
   });
 });
 
 describe('serveUi', () => {
   it('listens on 127.0.0.1 and returns a JSON error when the daemon is down', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rig-ui-'));
+    const dir = mkdtempSync(join(tmpdir(), 'crew-ui-'));
     const server = serveUi({ socket: join(dir, 'missing.sock'), port: 0 });
     try {
       expect(server.hostname).toBe('127.0.0.1');
@@ -41,7 +41,7 @@ const withServer = async (
   run: (ctx: { url: string; port: number; seen: Array<unknown> }) => Promise<void>,
   socketName = 'daemon.sock',
 ) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rig-ui-'));
+  const dir = mkdtempSync(join(tmpdir(), 'crew-ui-'));
   const seen: Array<unknown> = [];
   const socket = join(dir, socketName);
   const daemon =
@@ -141,7 +141,7 @@ const withInbox = async (
   run: (ctx: { base: string; port: number; calls: Array<string> }) => Promise<void>,
   states: Record<number, string> = { 7: 'delivered' },
 ) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rig-ui-'));
+  const dir = mkdtempSync(join(tmpdir(), 'crew-ui-'));
   const socket = join(dir, 'daemon.sock');
   const calls: Array<string> = [];
   const state = { ...states };

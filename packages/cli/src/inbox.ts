@@ -1,9 +1,9 @@
-import { resolveSocketPath } from '@rigs/api/schemas';
+import { resolveSocketPath } from '@crew/api/schemas';
 import { Effect } from 'effect';
 
-import { makeClient, withDaemon } from '@rigs/api/client';
+import { makeClient, withDaemon } from '@crew/api/client';
 
-export const inboxUsage = 'usage: rig inbox [claim <id> | done <id>]';
+export const inboxUsage = 'usage: crew inbox [claim <id> | done <id>]';
 
 interface Outcome {
   readonly out: string;
@@ -24,17 +24,17 @@ const run = (socket: string, seat: string, verb: 'list' | 'claim' | 'done', id: 
   }).pipe(
     Effect.catchTags({
       InboxMessageNotFound: (e) =>
-        Effect.succeed<Outcome>({ out: '', err: `rig: inbox: no message ${e.id} for ${e.seat}\n` }),
+        Effect.succeed<Outcome>({ out: '', err: `crew: inbox: no message ${e.id} for ${e.seat}\n` }),
       InboxWrongState: (e) =>
         Effect.succeed<Outcome>({
           out: '',
-          err: `rig: inbox: message ${e.id} is ${e.state}, expected ${e.expected}\n`,
+          err: `crew: inbox: message ${e.id} is ${e.state}, expected ${e.expected}\n`,
         }),
     }),
     (effect) => withDaemon(socket, effect),
   );
 
-/** `rig inbox [claim <id> | done <id>]`: resolves to the exit code. */
+/** `crew inbox [claim <id> | done <id>]`: resolves to the exit code. */
 export const inbox = async (args: ReadonlyArray<string>, env: Readonly<Record<string, string | undefined>>) => {
   const [verb, rawId, ...extra] = args;
   let parsed: { verb: 'list' | 'claim' | 'done'; id: number } | undefined;
@@ -48,9 +48,9 @@ export const inbox = async (args: ReadonlyArray<string>, env: Readonly<Record<st
     process.stderr.write(`${inboxUsage}\n`);
     return 2;
   }
-  const seat = env['RIGS_SEAT'];
+  const seat = env['CREW_SEAT'];
   if (seat === undefined || seat === '') {
-    process.stderr.write('rig: inbox: RIGS_SEAT is not set; run it from a seat\n');
+    process.stderr.write('crew: inbox: CREW_SEAT is not set; run it from a seat\n');
     return 1;
   }
   const socket = resolveSocketPath(env);
@@ -61,7 +61,7 @@ export const inbox = async (args: ReadonlyArray<string>, env: Readonly<Record<st
     return outcome.err === '' ? 0 : 1;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`rig: inbox failed (daemon socket ${socket}): ${reason}\n`);
+    process.stderr.write(`crew: inbox failed (daemon socket ${socket}): ${reason}\n`);
     return 1;
   }
 };

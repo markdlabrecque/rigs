@@ -10,9 +10,9 @@ import { BunHttpServer } from '@effect/platform-bun';
 import { SqlClient } from 'effect/sql';
 import { HttpRouter } from 'effect/http';
 import { HttpApiBuilder } from 'effect/http-api';
-import { RigsApi } from '@rigs/api/http';
-import { Inbox, InboxMigrations } from '@rigs/core';
-import type { SeatEvent } from '@rigs/core';
+import { CrewApi } from '@crew/api/http';
+import { Inbox, InboxMigrations } from '@crew/core';
+import type { SeatEvent } from '@crew/core';
 
 import { SeatFollower } from './events.ts';
 import {
@@ -65,7 +65,7 @@ const makeFake = (
   status: string | null | (() => string | null),
   events: ReadonlyArray<SeatEvent> = [],
   stream?: Stream.Stream<SeatEvent>,
-  launchEnv: Readonly<Record<string, string | undefined>> = { RIGS_CLAUDE: '/bin/router' },
+  launchEnv: Readonly<Record<string, string | undefined>> = { CREW_CLAUDE: '/bin/router' },
   killError?: HostError,
   settleMillis = 0,
 ) => {
@@ -98,7 +98,7 @@ const makeFake = (
       Layer.succeed(LaunchConfig, {
         settingsFile: '/s.json',
         socket: '/r.sock',
-        rigPath: '/bin/rig',
+        crewPath: '/bin/crew',
         env: launchEnv,
         settleTimeoutMillis: settleMillis,
       }),
@@ -164,8 +164,8 @@ describe('handlers', () => {
       expect(fake.argvs).toEqual([
         [
           'env',
-          'RIGS_SEAT=a',
-          'RIGS_SOCKET=/r.sock',
+          'CREW_SEAT=a',
+          'CREW_SOCKET=/r.sock',
           '/bin/router',
           '--settings',
           '/s.json',
@@ -288,7 +288,7 @@ describe('handlers', () => {
   });
 
   it.live('keeps following events after the teams.up request has finished', () => {
-    writeFileSync(join(tmpdir(), 'rigs-http-guidance.md'), 'role');
+    writeFileSync(join(tmpdir(), 'crew-http-guidance.md'), 'role');
     const fake = makeFake(
       null,
       [],
@@ -296,7 +296,7 @@ describe('handlers', () => {
     );
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+      const ApiLive = HttpApiBuilder.layer(CrewApi).pipe(Layer.provide(HandlersLive));
       const follower = yield* SeatFollower;
       const host = yield* TerminalHost;
       const services = Context.make(Inbox, inbox).pipe(
@@ -305,7 +305,7 @@ describe('handlers', () => {
         Context.add(LaunchConfig, {
           settingsFile: '/s.json',
           socket: '/r.sock',
-          rigPath: '/bin/rig',
+          crewPath: '/bin/crew',
           env: {},
           settleTimeoutMillis: 0,
         }),
@@ -318,7 +318,7 @@ describe('handlers', () => {
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
               team: 't',
-              seats: [{ name: 'a', cwd: '/tmp', guidance: join(tmpdir(), 'rigs-http-guidance.md') }],
+              seats: [{ name: 'a', cwd: '/tmp', guidance: join(tmpdir(), 'crew-http-guidance.md') }],
             }),
           }),
           services,
@@ -360,12 +360,12 @@ describe('POST /messages', () => {
         Context.add(LaunchConfig, {
           settingsFile: '/s.json',
           socket: '/r.sock',
-          rigPath: '/bin/rig',
+          crewPath: '/bin/crew',
           env: {},
           settleTimeoutMillis: 0,
         }),
       );
-      const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+      const ApiLive = HttpApiBuilder.layer(CrewApi).pipe(Layer.provide(HandlersLive));
       const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
       const response = yield* Effect.promise(() =>
         web.handler(
@@ -534,10 +534,10 @@ describe('sessionStart', () => {
 });
 
 describe('hookSettings', () => {
-  it('runs rig-hook for UserPromptSubmit with the socket', () => {
-    const settings = hookSettings({ hookBinary: 'rig-hook', rigPath: '/bin/rig', socket: '/run/rigs.sock' });
+  it('runs crew-hook for UserPromptSubmit with the socket', () => {
+    const settings = hookSettings({ hookBinary: 'crew-hook', crewPath: '/bin/crew', socket: '/run/crew.sock' });
     expect(settings.hooks.UserPromptSubmit[0]?.hooks[0]?.command).toBe(
-      "RIGS_SOCKET='/run/rigs.sock' 'rig-hook' prompt-submit",
+      "CREW_SOCKET='/run/crew.sock' 'crew-hook' prompt-submit",
     );
     expect(settings.hooks.PostToolUse[0]?.hooks[0]?.command).toMatch(/ post-tool-use$/);
     expect(settings.hooks.SessionStart[0]?.hooks[0]?.command).toMatch(/ session-start$/);
@@ -561,7 +561,7 @@ const registerDead = (seat: string, cwd: string, guidance: string, account?: 'wo
   });
 
 describe('up', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rigs-up-'));
+  const dir = mkdtempSync(join(tmpdir(), 'crew-up-'));
   writeFileSync(join(dir, 'a.md'), 'Role of a.');
   writeFileSync(join(dir, 'b.md'), 'Role of b.');
   const spec = {
@@ -573,12 +573,12 @@ describe('up', () => {
     ],
   };
 
-  it.effect('refuses a pinned account when RIGS_CLAUDE is unset, before any launch', () => {
+  it.effect('refuses a pinned account when CREW_CLAUDE is unset, before any launch', () => {
     const fake = makeFake('idle', [], undefined, {});
     return Effect.gen(function* () {
       const error = yield* Effect.flip(up(spec));
       expect(error._tag).toBe('AccountNeedsLauncher');
-      expect(error.message).toContain('RIGS_CLAUDE');
+      expect(error.message).toContain('CREW_CLAUDE');
       expect(fake.launched).toEqual([]);
       expect(yield* (yield* Inbox).seats()).toEqual([]);
     }).pipe(Effect.provide(fake.layer));
@@ -599,8 +599,8 @@ describe('up', () => {
       expect(fake.argvs.map((argv) => argv.slice(0, -1))).toEqual([
         [
           'env',
-          'RIGS_SEAT=a@t',
-          'RIGS_SOCKET=/r.sock',
+          'CREW_SEAT=a@t',
+          'CREW_SOCKET=/r.sock',
           '/bin/router',
           '--work',
           '--settings',
@@ -609,8 +609,8 @@ describe('up', () => {
         ],
         [
           'env',
-          'RIGS_SEAT=b@t',
-          'RIGS_SOCKET=/r.sock',
+          'CREW_SEAT=b@t',
+          'CREW_SOCKET=/r.sock',
           '/bin/router',
           '--personal',
           '--settings',
@@ -621,7 +621,7 @@ describe('up', () => {
       const promptA = fake.argvs[0]?.at(-1) ?? '';
       expect(promptA).toContain('a@t');
       expect(promptA).toContain('b@t');
-      expect(promptA).toContain('/bin/rig send');
+      expect(promptA).toContain('/bin/crew send');
       expect(promptA.endsWith('Role of a.')).toBe(true);
       expect((yield* (yield* Inbox).seatsOfTeam('t')).map((row) => row.guidance)).toEqual([
         promptA,
@@ -676,7 +676,7 @@ describe('up', () => {
     }).pipe(Effect.provide(fake.layer));
   });
 
-  it.effect('starts fresh after rig down, and for a seat without a row or a session id', () => {
+  it.effect('starts fresh after crew down, and for a seat without a row or a session id', () => {
     const fake = makeFake('idle');
     return Effect.gen(function* () {
       yield* up(spec);
@@ -844,7 +844,7 @@ describe('down and ps', () => {
       yield* registerIdle('a');
       const sent = yield* sendMessage({ from: 'b@t', to: 'a', body: 'hello' });
       const reply = yield* promptSubmit('a');
-      expect(reply.hookSpecificOutput?.additionalContext).toBe(`[rig] Message ${sent.id} from b@t:\nhello`);
+      expect(reply.hookSpecificOutput?.additionalContext).toBe(`[crew] Message ${sent.id} from b@t:\nhello`);
     }).pipe(Effect.provide(fake.layer));
   });
 

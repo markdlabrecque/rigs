@@ -1,4 +1,4 @@
-import type { PsResponse } from '@rigs/api/schemas';
+import type { PsResponse } from '@crew/api/schemas';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -61,7 +61,7 @@ export const useDesktop = (seats: PsResponse | undefined, mail: Mail | undefined
             void open(hash);
           }
         });
-        const jump = await listen('rigs://jump', () => {
+        const jump = await listen('crew://jump', () => {
           const first = latest.current[0];
           if (first !== undefined) {
             void open(hashOf(targetOf(first)));

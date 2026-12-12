@@ -1,20 +1,20 @@
 {
-  "name": "@rigs/daemon",
+  "name": "@crew/daemon",
   "private": true,
   "type": "module",
   "exports": {
     "./host": "./src/host/index.ts"
   },
   "scripts": {
-    "build": "bun build --compile --minify --bytecode --outfile dist/rigs-daemon src/main.ts",
+    "build": "bun build --compile --minify --bytecode --outfile dist/crew-daemon src/main.ts",
     "typecheck": "tsrs --noEmit -p tsconfig.json",
     "test": "bun --bun vitest run"
   },
   "dependencies": {
+    "@crew/api": "workspace:*",
+    "@crew/core": "workspace:*",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-sqlite-bun": "4.2.1",
-    "@rigs/api": "workspace:*",
-    "@rigs/core": "workspace:*",
     "effect": "4.2.1"
   }
 }

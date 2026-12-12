@@ -1,5 +1,5 @@
 {
-  "name": "@rigs/ui",
+  "name": "@crew/ui",
   "private": true,
   "type": "module",
   "exports": {
@@ -11,7 +11,7 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
-    "@rigs/api": "workspace:*",
+    "@crew/api": "workspace:*",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-notification": "2.8.1",
     "effect": "4.2.1",
