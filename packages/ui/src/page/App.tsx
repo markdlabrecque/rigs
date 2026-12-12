@@ -222,23 +222,25 @@ export const App = () => {
   const seats = usePoll('/api/seats', SeatsResponse);
   const mail = usePoll('/api/user/messages', UserMailResponse);
   useDesktop(seats.data, mail.data);
-  const [team, setTeam] = useState<string | null>(null);
-  const [seat, setSeat] = useState<string | null>(null);
+  const [pickedTeam, setPickedTeam] = useState<string | null>(null);
+  const [pickedSeat, setPickedSeat] = useState<string | null>(null);
   const [target, setTarget] = useState<Target | undefined>(() => parseHash(location.hash));
   useEffect(() => {
     const onHash = () => setTarget(parseHash(location.hash));
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
   }, []);
-  if (target?.kind === 'seat' && seats.data !== undefined) {
-    const wanted = target.seat;
-    const group = seats.data.teams.find((g) => g.seats.some((s) => s.seat === wanted));
-    if (group?.team !== undefined && group.team !== null) {
-      setTeam(group.team);
-      setSeat(wanted);
-      setTarget(undefined);
-    }
-  }
+  // Drops the link (and its hash, so following the same link again changes it) when the person picks a team or seat.
+  const clearTarget = () => {
+    setTarget(undefined);
+    history.replaceState(null, '', location.pathname + location.search);
+  };
+  // While a seat link is set and the daemon lists that seat, it decides the team and seat shown; a pick clears it.
+  const linkedSeat = target?.kind === 'seat' ? target.seat : undefined;
+  const linkedTeam = seats.data?.teams.find((g) => g.team !== null && g.seats.some((s) => s.seat === linkedSeat))?.team;
+  const linked = linkedSeat !== undefined && linkedTeam !== undefined && linkedTeam !== null;
+  const team = linked ? linkedTeam : pickedTeam;
+  const seat = linked ? linkedSeat : pickedSeat;
   const teams = seats.data === undefined ? [] : runningTeams(seats.data);
   const teamSeats = seats.data?.teams.find((group) => group.team === team)?.seats ?? [];
   const seatState = teamSeats.find((s) => s.seat === seat)?.state;
@@ -256,8 +258,9 @@ export const App = () => {
           items={teams.map((id) => ({ id }))}
           selected={team}
           onPick={(id) => {
-            setTeam(id);
-            setSeat(null);
+            setPickedTeam(id);
+            setPickedSeat(null);
+            clearTarget();
           }}
         />
         {team === null ? (
@@ -271,7 +274,11 @@ export const App = () => {
               className: s.state === 'blocked' || s.state === 'dead' ? `seat-${s.state}` : '',
             }))}
             selected={seat}
-            onPick={setSeat}
+            onPick={(id) => {
+              setPickedTeam(team);
+              setPickedSeat(id);
+              clearTarget();
+            }}
           />
         )}
         {seat === null ? null : (
