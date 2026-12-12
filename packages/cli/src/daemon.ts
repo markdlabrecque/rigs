@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@crew/api/schemas';
 
@@ -63,7 +64,36 @@ const startHcCore = async (env: Env): Promise<string | undefined> => {
   }
 };
 
+/**
+ * Moves the old default state folder (`rigs`) to the new one (`crew`), renaming its database files, when
+ * `CREW_STATE_DIR` is unset, the old folder exists and the new one doesn't. Returns the old and new paths when
+ * it moved, else undefined.
+ */
+export const migrateStateDir = (env: Env): { readonly from: string; readonly to: string } | undefined => {
+  if (env['CREW_STATE_DIR'] !== undefined) {
+    return undefined;
+  }
+  const base = env['XDG_STATE_HOME'] ?? join(homedir(), '.local', 'state');
+  const from = join(base, 'rigs');
+  const to = join(base, 'crew');
+  if (!existsSync(from) || existsSync(to)) {
+    return undefined;
+  }
+  renameSync(from, to);
+  for (const suffix of ['', '-wal', '-shm']) {
+    const old = join(to, `rigs.db${suffix}`);
+    if (existsSync(old)) {
+      renameSync(old, join(to, `crew.db${suffix}`));
+    }
+  }
+  return { from, to };
+};
+
 const start = async (env: Env) => {
+  const moved = migrateStateDir(env);
+  if (moved !== undefined) {
+    process.stdout.write(`moved ${moved.from} to ${moved.to}\n`);
+  }
   const stateDir = resolveStateDir(env);
   const pidFile = join(stateDir, 'daemon.pid');
   const existing = readPid(pidFile);
