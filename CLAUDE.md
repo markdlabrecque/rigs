@@ -1,4 +1,4 @@
-# Rigs
+# Crew
 
 A small rebuild of OpenRig: a team of interactive Claude Code agents, hosted in Herdr, messaging each other through
 a daemon. Read `PLAN.md` first. It holds the scope, the message delivery design, the phases and the decisions
@@ -23,7 +23,7 @@ This is a rebuild, not a fork: don't copy its code wholesale.
 
 ## Accounts and worktrees
 
-Rigs is built for a setup with two Claude Code accounts (personal and work), each with its own config folder
+Crew is built for a setup with two Claude Code accounts (personal and work), each with its own config folder
 (`CLAUDE_CONFIG_DIR`), and a launcher that picks the account from the working folder. An exported
 `CLAUDE_CONFIG_DIR` overrides the launcher. Worktrees are kept in one folder per account and created with plain
 `git worktree add`, not Claude Code's `EnterWorktree` (which always prompts for paths outside `.claude/worktrees/`).

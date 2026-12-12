@@ -1,24 +1,24 @@
 ---
-name: rigs
-description: "Find the running Rigs teams and send an instruction to a team's lead."
+name: crew
+description: "Find the running Crew teams and send an instruction to a team's lead."
 metadata:
   hermes:
-    tags: [Rigs, Agents, Messaging]
+    tags: [Crew, Agents, Messaging]
 ---
 
-# Rigs: list teams and message their leads
+# Crew: list teams and message their leads
 
-Use this to see which Rigs teams are running, or to send an instruction to a team's lead. It drives the `rig` CLI.
+Use this to see which Crew teams are running, or to send an instruction to a team's lead. It drives the `crew` CLI.
 Sending is one way: the lead's reply does not come back to you.
 
 ## 1. Check the daemon
 
-Run `rig ps`. If it exits nonzero (it prints `rig: ps failed (daemon socket <path>): ...`), tell the person the Rigs
+Run `crew ps`. If it exits nonzero (it prints `crew: ps failed (daemon socket <path>): ...`), tell the person the Crew
 daemon isn't running, and stop. Don't start it.
 
 ## 2. List the teams
 
-`rig ps` prints one line per team (`<team>`, or `(no team)`), then one indented line per seat:
+`crew ps` prints one line per team (`<team>`, or `(no team)`), then one indented line per seat:
 
 ```
 default
@@ -35,16 +35,16 @@ another seat in its place.
 ## 3. Send to a lead
 
 ```
-rig send lead@<team> '[from Hermes] <text>'
+crew send lead@<team> '[from Hermes] <text>'
 ```
 
 Pass the message as one single-quoted argument. Write each `'` inside the text as `'\''`. The text starts with
 `[from Hermes]` so the lead knows who it is from and doesn't try to reply by mail.
 
 On success it prints `<id> <state>` (state is `queued` or `delivered`): report both. On failure it prints
-`rig: send failed: ...` and exits 1: report that error. Don't send again to retry unless asked.
+`crew: send failed: ...` and exits 1: report that error. Don't send again to retry unless asked.
 
 ## 4. Never
 
-- Run `rig up`, `rig down`, `rig attach`, `rig inbox` or `rig daemon`.
+- Run `crew up`, `crew down`, `crew attach`, `crew inbox` or `crew daemon`.
 - Send to any seat other than `lead@<team>`.

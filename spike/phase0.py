@@ -5,15 +5,15 @@ Talks to a Herdr server's control socket directly (newline-delimited JSON), the
 way the daemon will. Steps:
 
   1. create a workspace (its root pane runs a login shell),
-  2. start `claude` in it ($RIGS_CLAUDE, default `claude`), with Claude/Herdr env scrubbed,
+  2. start `claude` in it ($CREW_CLAUDE, default `claude`), with Claude/Herdr env scrubbed,
   3. wait until Herdr reports the agent idle,
   4. send it one line and wait for the reply,
   5. send /exit and detect that the pane's process ended.
 
 Run against an isolated named session, never the user's default one:
 
-  herdr --session rigs-spike server &
-  spike/phase0.py --session rigs-spike
+  herdr --session crew-spike server &
+  spike/phase0.py --session crew-spike
 """
 
 import argparse
@@ -26,7 +26,7 @@ import threading
 import time
 
 # The command that starts Claude Code: an account launcher, or plain `claude`.
-ROUTER = os.environ.get("RIGS_CLAUDE", "claude")
+ROUTER = os.environ.get("CREW_CLAUDE", "claude")
 
 
 def socket_path(session):
@@ -57,7 +57,7 @@ class Herdr:
 
     def call(self, method, **params):
         self.n += 1
-        sock, _, result = _request(self.path, f"rigs:{self.n}", method, params)
+        sock, _, result = _request(self.path, f"crew:{self.n}", method, params)
         sock.close()
         return result
 
@@ -68,7 +68,7 @@ class Events(threading.Thread):
     def __init__(self, path, subscriptions):
         super().__init__(daemon=True)
         self.q = queue.Queue()
-        self.sock, self.file, ack = _request(path, "rigs:events", "events.subscribe",
+        self.sock, self.file, ack = _request(path, "crew:events", "events.subscribe",
                                              {"subscriptions": subscriptions})
         log(f"subscribed: {json.dumps(ack)[:120]}")
 
@@ -120,7 +120,7 @@ def launch_command():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--session", default="rigs-spike")
+    ap.add_argument("--session", default="crew-spike")
     ap.add_argument("--cwd", default=os.getcwd())
     ap.add_argument("--keep", action="store_true", help="leave the workspace open")
     args = ap.parse_args()
@@ -131,7 +131,7 @@ def main():
     h = Herdr(path)
     log(f"ping: {h.call('ping')['version']}")
 
-    ws = h.call("workspace.create", cwd=args.cwd, label="rigs-phase0", focus=False)
+    ws = h.call("workspace.create", cwd=args.cwd, label="crew-phase0", focus=False)
     pane = ws["root_pane"]["pane_id"]
     log(f"workspace {ws['workspace']['workspace_id']}, pane {pane}")
 

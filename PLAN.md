@@ -1,6 +1,6 @@
-# Rigs: plan
+# Crew: plan
 
-Working title: **Rigs**. A small, understandable system for running a team of interactive Claude Code agents
+Working title: **Crew**. A small, understandable system for running a team of interactive Claude Code agents
 that message each other reliably. It's a rebuild inspired by [OpenRig](https://github.com/mvschwarz/openrig),
 not a fork of it.
 
@@ -101,9 +101,9 @@ content never passes through the screen, and typing only happens when hc reports
 - **A person typing in an idle seat (a draft):** a draft is text a person attached with `hc attach` has typed but
   not submitted. hc's draft protection holds a send until they submit or clear it, and each keypress extends the
   wait. After 60 s with no keys it pastes the doorbell after the draft and submits both. So the doorbell goes on
-  its own line and must make sense after a stray fragment (for example "[rig] You have new messages."). Skipping
+  its own line and must make sense after a stray fragment (for example "[crew] You have new messages."). Skipping
   the doorbell while a person is attached is an option if hc can tell the daemon a viewer is attached (unchecked).
-  Don't change hc's `draft_wait`: it is global hc config, not per Rigs session.
+  Don't change hc's `draft_wait`: it is global hc config, not per Crew session.
 - **A crash mid-turn:** no `Stop` hook fires. hc's `finished` event (with exit code and signal) moves the seat to
   `dead`.
 - **`Stop` hook loops:** Claude Code passes `stop_hook_active: true` when a `Stop` hook has already blocked in this
@@ -131,9 +131,9 @@ content never passes through the screen, and typing only happens when hc reports
 The stack is TypeScript on Bun with Effect; see "Decisions so far".
 
 ```
- rig CLI                       browser (phase 5; other devices through `tailscale serve`)
+ crew CLI                       browser (phase 5; other devices through `tailscale serve`)
      |                              |
-     |                        rig ui: Bun server on localhost; serves the page,
+     |                        crew ui: Bun server on localhost; serves the page,
      |                              | reads transcripts, relays to the daemon
      +---- HTTP over the daemon's unix socket ----+
                          |
@@ -150,29 +150,29 @@ The stack is TypeScript on Bun with Effect; see "Decisions so far".
 
 - **Hooks** are tiny scripts (or one script with a mode argument) that post to the daemon and print its answer.
   They're installed in each managed launch's own settings, not the user's global settings.
-- **Agents send messages** through the CLI (`rig send <seat> "<text>"`) from Bash, or through an MCP tool.
+- **Agents send messages** through the CLI (`crew send <seat> "<text>"`) from Bash, or through an MCP tool.
   Start with the CLI; add MCP if the CLI proves awkward for agents.
 - **Seat guidance:** text the daemon builds per seat and passes at launch with `--append-system-prompt`: who the
   agent is, who its teammates are, how to send, read and close messages, then the role text from the seat's guidance
-  file. Rigs writes nothing into the seat's folder.
-- **External clients:** Hermes (the owner's agent) reaches Rigs through the skill in `skills/hermes/rigs`, which
-  drives the `rig` CLI. It is send-only: messages go to `lead@<team>` as the `user` sender, and Hermes gets no
+  file. Crew writes nothing into the seat's folder.
+- **External clients:** Hermes (the owner's agent) reaches Crew through the skill in `skills/hermes/crew`, which
+  drives the `crew` CLI. It is send-only: messages go to `lead@<team>` as the `user` sender, and Hermes gets no
   reply (see #32).
 
 ## CLI
 
-The binary is `rig`, the same name as OpenRig's CLI. The collision is accepted.
+The binary is `crew`.
 
 | Command | Does |
 |---|---|
-| `rig daemon start` / `stop` | Run the daemon |
-| `rig up <spec> [--cwd <folder>] [--team <name>]` | Start every seat in a team, nothing more; the flags override every seat's cwd and the spec's team |
-| `rig down <team>` | Stop a team's seats |
-| `rig ps` | Seats, their state and their inbox counts |
-| `rig send <seat> <text>` | Queue a message |
-| `rig inbox` | For an agent: list, claim and close its own messages |
-| `rig attach <seat>` | Attach this terminal to the seat (`hc attach`; Ctrl+\ detaches) |
-| `rig ui` | Serve the team's web page on localhost (phase 5) |
+| `crew daemon start` / `stop` | Run the daemon |
+| `crew up <spec> [--cwd <folder>] [--team <name>]` | Start every seat in a team, nothing more; the flags override every seat's cwd and the spec's team |
+| `crew down <team>` | Stop a team's seats |
+| `crew ps` | Seats, their state and their inbox counts |
+| `crew send <seat> <text>` | Queue a message |
+| `crew inbox` | For an agent: list, claim and close its own messages |
+| `crew attach <seat>` | Attach this terminal to the seat (`hc attach`; Ctrl+\ detaches) |
+| `crew ui` | Serve the team's web page on localhost (phase 5) |
 
 ## Phases
 
@@ -195,10 +195,10 @@ standard library only, talking to the control socket directly). Each script laun
 sends `Reply with exactly one word: PONG`, sees `PONG` on screen, sends `/exit` and detects the exit. Both hosts
 also detected a `kill -9` of claude immediately.
 
-- Herdr 0.9.5 (the `herdr` package): `herdr --session rigs-spike server &`, then
-  `spike/phase0.py --session rigs-spike`.
-- herdr-core (`pacman -S herdr-core`, binary `hc`): `HC_SESSION=rigs-spike hc server start`, then
-  `spike/phase0_hc.py --session rigs-spike`. The script also runs the `kill -9` test.
+- Herdr 0.9.5 (the `herdr` package): `herdr --session crew-spike server &`, then
+  `spike/phase0.py --session crew-spike`.
+- herdr-core (`pacman -S herdr-core`, binary `hc`): `HC_SESSION=crew-spike hc server start`, then
+  `spike/phase0_hc.py --session crew-spike`. The script also runs the `kill -9` test.
 
 Both hosts:
 
@@ -210,7 +210,7 @@ Both hosts:
   widens the `CLAUDE_CONFIG_DIR` decision below: remove all `CLAUDE*` variables, not only that one. (Alternatively,
   start the host with a clean environment; hc's `server.restart` takes a replacement environment.)
 - **Launch with `exec`**, so the terminal's program is claude and its exit is the terminal's exit.
-- **Rigs' hooks stay the source of truth** for idle and busy, since that switch has to be one SQLite transaction.
+- **Crew' hooks stay the source of truth** for idle and busy, since that switch has to be one SQLite transaction.
   Each host's own status is useful for diagnostics and for the viewer.
 
 Herdr 0.9.5:
@@ -228,7 +228,7 @@ Herdr 0.9.5:
 - **Status** comes from Herdr's Claude integration, a hook (`hooks/herdr-agent-state.sh`) that `herdr integration
   install claude` put in both accounts' settings. Idle arrived about 4 s after launch, at real readiness.
 - **Typing** is raw: `pane.send_input` has no protection for a person's draft.
-- `pane.report_agent` and `pane.report_metadata` let Rigs show seat state and inbox counts in Herdr's sidebar.
+- `pane.report_agent` and `pane.report_metadata` let Crew show seat state and inbox counts in Herdr's sidebar.
 - `pane.read` with `lines: 60` took about 5 s on an idle Claude pane. Keep reads to diagnostics.
 - **Viewer:** the Herdr TUI (`herdr --session <name>`) shows the session's workspaces.
 
@@ -254,7 +254,7 @@ herdr-core 0.1.22:
   `force`, and `if: "idle"` makes it type only when idle. It also handled a booting agent: sent 0.3 s after launch,
   the reply came back 2.3 s later. This covers most of the plan's doorbell edge cases ("a person typing in an idle
   pane", "never ring a blocked seat").
-- **Parent notes:** hc types notes about a child into its parent terminal by default. Rigs must launch seats with
+- **Parent notes:** hc types notes about a child into its parent terminal by default. Crew must launch seats with
   `no_parent` and `no_notify`, or set `notes = false` in `~/.config/herdr-core/config.toml`.
 - `hc server restart` keeps programs running across a core upgrade.
 - **Viewer:** hc has no layout or UI of its own. A person watches a seat with `hc attach <t>` in any terminal
@@ -271,7 +271,7 @@ herdr-core 0.1.22:
 | Viewer | built-in TUI | `hc attach`, or herdr-app |
 | Maturity | 0.9.x | 0.1.x |
 
-Decision (2026-12-09): herdr-core is the terminal host, in a Rigs-owned `HC_SESSION`, with `hc attach <t>` for
+Decision (2026-12-09): herdr-core is the terminal host, in a Crew-owned `HC_SESSION`, with `hc attach <t>` for
 viewing a seat. Herdr 0.9.5 stays a working fallback behind the same interface.
 
 ### Phase 1: messaging spike
@@ -285,27 +285,27 @@ It's built as real packages (`core`, `daemon`, `hooks`, `cli`), not throwaway sp
 
 1. **Wake an idle seat.** The inbox and its transactions in `core`; a daemon on a Unix socket with typed routes
    (Effect `HttpApi`); the daemon following hc's turn and status events for seat state (`idle`, `busy`, `blocked`,
-   `dead`); one compiled hook binary; seats launched in hc with `RIGS_SEAT` set and Rigs' hooks passed per launch;
-   `rig send`. Exit: a message sent to an idle seat rings the doorbell and arrives in its next turn.
+   `dead`); one compiled hook binary; seats launched in hc with `CREW_SEAT` set and Crew' hooks passed per launch;
+   `crew send`. Exit: a message sent to an idle seat rings the doorbell and arrives in its next turn.
 2. **Busy delivery and the race.** `PostToolUse` and `Stop` deliver mail during a turn (with a cap on how often `Stop`
    can extend one turn); the turn-end handler rings for mail that arrived during the turn, including Esc-interrupted
    turns; a `waking` seat that never starts its turn times out. Verify that hc reports `done` only after `Stop`
    hooks finish (no `done` while a `Stop` hook is extending the turn). Exit: the race test passes, both against
    SQLite with concurrent calls and end to end with two real seats.
 
-**End-to-end check for slice 1:** `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-wake.ts` from the repository
-root. It builds `rig` and `rig-hook`, starts a core (temporary `HC_SESSION`) and the daemon (temporary state folder),
-starts a seat in a trusted folder (`RIGS_E2E_TRUSTED_DIR`, default the repository), waits for `idle`, runs
-`rig send` and checks that the seat's reply carries a marker only the message body can produce. It also starts a
+**End-to-end check for slice 1:** `CREW_CLAUDE=~/bin/claude-router bun scripts/e2e-wake.ts` from the repository
+root. It builds `crew` and `crew-hook`, starts a core (temporary `HC_SESSION`) and the daemon (temporary state folder),
+starts a seat in a trusted folder (`CREW_E2E_TRUSTED_DIR`, default the repository), waits for `idle`, runs
+`crew send` and checks that the seat's reply carries a marker only the message body can produce. It also starts a
 seat in an untrusted folder and checks that it is reported `blocked`. It prints the Claude Code, hc and Bun versions,
 cleans up after itself, and is not run by `bun run check` or CI.
 
-**End-to-end check for slice 2:** `RIGS_CLAUDE=~/bin/claude-router RIGS_E2E_ROUNDS=20 bun scripts/e2e-race.ts`
+**End-to-end check for slice 2:** `CREW_CLAUDE=~/bin/claude-router CREW_E2E_ROUNDS=20 bun scripts/e2e-race.ts`
 (shared setup in `scripts/e2e-lib.ts`; not run by `bun run check` or CI). Seats launch through a wrapper adding
-`--permission-mode default` and allowing only `sleep` and a `rig-send` wrapper; hooks run through a wrapper that
+`--permission-mode default` and allowing only `sleep` and a `crew-send` wrapper; hooks run through a wrapper that
 logs each call's start, end and whether it carried mail. It checks:
 
-- **Race:** seats `a` and `b` each run a turn of random `sleep`s and two `rig send`s to the other, and the script
+- **Race:** seats `a` and `b` each run a turn of random `sleep`s and two `crew send`s to the other, and the script
   sends a fifth message at a random moment. A round ends when both seats are idle (hc and daemon) with nothing
   queued, checked twice 3 s apart. A message still queued then is lost.
 - **Blocked:** a message to a seat on a permission prompt (a Bash `touch` outside the allowed list) stays queued,
@@ -327,12 +327,12 @@ Result (2026-12-09; Claude Code 2.1.341, hc 0.1.22, Bun 1.4.3), all four pass:
   turn still ends it once: repeats of the same event are dropped, and a turn end on a `waking` seat changes
   nothing. (The first run, with only `done` mapped, left the seat `busy` and the message queued for 90 s.)
 
-Message claiming, closing and redelivery stay out of phase 1; they come with `rig inbox` in phase 3.
+Message claiming, closing and redelivery stay out of phase 1; they come with `crew inbox` in phase 3.
 
 **Spikes before the slices (2026-12-09; Claude Code 2.1.340, hc 0.1.22, Bun 1.4.3, Effect 4.2.1):**
 
 - **Hooks.** `--settings <file>` adds hooks alongside the account's own; it doesn't replace them. Hooks inherit
-  the seat's environment (`RIGS_SEAT`). `UserPromptSubmit` accepts `additionalContext` as JSON or plain stdout;
+  the seat's environment (`CREW_SEAT`). `UserPromptSubmit` accepts `additionalContext` as JSON or plain stdout;
   `PostToolUse` only as JSON (`hookSpecificOutput.additionalContext`), so always reply in JSON. `Stop` with
   `{"decision": "block", "reason": …}` continues the turn, and the next `Stop` in that turn has
   `stop_hook_active: true`. The screen then shows "Stop hook reported a problem" with the reason, so a person sees
@@ -356,7 +356,7 @@ Message claiming, closing and redelivery stay out of phase 1; they come with `ri
   14 ms with the full typed client (all with `--minify --bytecode`, which needs no top-level await). The hook is a
   thin client that imports only the shared Schemas; the CLI uses the typed `HttpApiClient`.
 - **Launch.** A seat's folder must already be trusted in its account. An untrusted folder opens on the trust
-  dialog, which hc reports as `blocked` ("trust this folder"); `rig up` should report that instead of waiting.
+  dialog, which hc reports as `blocked` ("trust this folder"); `crew up` should report that instead of waiting.
 
 ### Phase 2: seats and sessions
 
@@ -364,7 +364,7 @@ Phase 1 built most of the old phase 2: on-disk SQLite with migrations (`packages
 `TerminalHost` interface with hc behind it (`packages/daemon/src/host/`), the hook endpoint and the delivery logic.
 Phase 2 gives seats and sessions a durable record:
 
-1. **Runtime adapter seam.** The Claude-specific launch (argv, `--settings`, `RIGS_SEAT`, removing `CLAUDE*`
+1. **Runtime adapter seam.** The Claude-specific launch (argv, `--settings`, `CREW_SEAT`, removing `CLAUDE*`
    variables; today in `packages/daemon/src/host/launch.ts`, used by `hc.ts`) moves into a `claude-code` runtime
    adapter. The terminal host only runs a given argv in a folder.
 2. **Seat record.** The `seats` table gains the seat's working folder and runtime.
@@ -383,22 +383,22 @@ Deferred: the Herdr fallback terminal host (until hc fails us; the interface alr
 
 ### Phase 3: teams and the CLI
 
-Phase 2 left a daemon with a seat start route and `rig send`. Phase 3 is two slices, each its own issue and inflow
+Phase 2 left a daemon with a seat start route and `crew send`. Phase 3 is two slices, each its own issue and inflow
 plan; slice B depends on slice A.
 
 1. **Run a team.** A team spec in YAML (team name, optional team account, and seats with a name, working folder,
-   guidance file and optional account), validated with Effect Schema. `rig daemon start` / `stop`, `rig up <spec>`,
-   `rig down <team>`, `rig ps` (seats, state, inbox counts) and `rig attach <seat>` (a thin wrapper over
-   `hc attach`). `rig up` starts seats and waits for each to settle (first idle); a seat stuck on the trust dialog
+   guidance file and optional account), validated with Effect Schema. `crew daemon start` / `stop`, `crew up <spec>`,
+   `crew down <team>`, `crew ps` (seats, state, inbox counts) and `crew attach <seat>` (a thin wrapper over
+   `hc attach`). `crew up` starts seats and waits for each to settle (first idle); a seat stuck on the trust dialog
    (hc `blocked`) is reported, never waited on to be unblocked. The spec's account pin goes through the `claude-code` adapter (see "Decisions so far").
-   Exit: a two-seat team starts from a spec, `rig ps` shows both idle, `rig send` between them works and `rig down`
-   stops both; a seat in an untrusted folder is reported as blocked by `rig up`.
-2. **Agents handle their mail.** `rig inbox` for an agent (its seat from `RIGS_SEAT`): list its messages, claim
+   Exit: a two-seat team starts from a spec, `crew ps` shows both idle, `crew send` between them works and `crew down`
+   stops both; a seat in an untrusted folder is reported as blocked by `crew up`.
+2. **Agents handle their mail.** `crew inbox` for an agent (its seat from `CREW_SEAT`): list its messages, claim
    one, mark it done (`delivered` → `claimed` → `done`). Seat guidance passed with `--append-system-prompt` (see
    "Architecture"), stored on the seat so a phase 4 restore can pass it again, and visible from the CLI. Check that
    the appended prompt survives `/clear` and compaction and passes through the launcher. Redelivery of delivered but
    unclaimed mail stays in phase 4.
-   Exit: an agent started by `rig up` knows its name and teammates without being told in chat, and uses `rig inbox`
+   Exit: an agent started by `crew up` knows its name and teammates without being told in chat, and uses `crew inbox`
    to claim and close a message sent to it.
 
 Out of phase 3: the Herdr fallback host, the `terminal` adapter, layout, and phase 4's restore, liveness and
@@ -407,60 +407,60 @@ redelivery.
 ### Phase 4: restore and resilience
 
 Phase 3 left seats that are marked `dead` when they exit or when the daemon starts and finds them gone, and a
-`rig up` that starts a team's seats fresh. Phase 4 is two slices, each its own issue and inflow plan; slice B
-depends on slice A. Restore happens only on request: `rig up` brings dead seats back, the daemon never relaunches
+`crew up` that starts a team's seats fresh. Phase 4 is two slices, each its own issue and inflow plan; slice B
+depends on slice A. Restore happens only on request: `crew up` brings dead seats back, the daemon never relaunches
 a seat on its own.
 
-1. **Bring seats back.** `rig up` on a team resumes each seat that died unexpectedly with `claude --resume <id>`,
+1. **Bring seats back.** `crew up` on a team resumes each seat that died unexpectedly with `claude --resume <id>`,
    using the seat's last Claude session id, its folder, account and the guidance it was started with, so the agent
-   keeps its conversation. Live seats are left alone. A seat stopped with `rig down` starts fresh from the spec. If
-   the resume fails (the process ends before hc reports idle or blocked), the seat starts fresh and `rig up` says
-   so. This covers a seat crash, a daemon restart and a reboot. `rig daemon start` makes sure hc's core is
+   keeps its conversation. Live seats are left alone. A seat stopped with `crew down` starts fresh from the spec. If
+   the resume fails (the process ends before hc reports idle or blocked), the seat starts fresh and `crew up` says
+   so. This covers a seat crash, a daemon restart and a reboot. `crew daemon start` makes sure hc's core is
    running, since nothing starts it after a reboot. On daemon start, a seat still busy from its launch is re-synced
    with hc: if hc says idle or done, it becomes idle and waiting mail rings.
-   Exit: kill a seat and restart the daemon; `rig up` resumes it and it remembers something from before. A
-   reboot-like case (hc's core stopped) is covered by `rig daemon start` and `rig up`. Checked end to end with a
+   Exit: kill a seat and restart the daemon; `crew up` resumes it and it remembers something from before. A
+   reboot-like case (hc's core stopped) is covered by `crew daemon start` and `crew up`. Checked end to end with a
    real seat, not only the fake-host restart test.
 2. **Don't lose mail.** At-least-once delivery (see "Message delivery"): mail `delivered` but not `claimed` after
    a timeout goes back to `queued` and is delivered again. The timeout defaults to 10 minutes and is changed with
-   `RIGS_REDELIVERY_TIMEOUT_MS`. Mail queued for a dead seat is delivered once the seat is resumed.
+   `CREW_REDELIVERY_TIMEOUT_MS`. Mail queued for a dead seat is delivered once the seat is resumed.
    Exit: a message delivered and never claimed is delivered again after the timeout; a message sent to a dead seat
-   arrives after `rig up` resumes it.
+   arrives after `crew up` resumes it.
 
 Out of phase 4: restoring seats automatically (planned for phase 6, slice 2), replacing a session when its context
 fills, new liveness checks, the Herdr fallback host and the `terminal` adapter.
 
 ### Phase 5: a web page for the team
 
-Phase 4 left a team that a person watches and steers from the terminal: `rig ps`, `rig send` and `rig attach`.
-Phase 5 adds a local web page for the same team, started by `rig ui`: a small Bun server that serves the page and
+Phase 4 left a team that a person watches and steers from the terminal: `crew ps`, `crew send` and `crew attach`.
+Phase 5 adds a local web page for the same team, started by `crew ui`: a small Bun server that serves the page and
 relays to the daemon's unix socket. The daemon keeps its unix socket only. The page is another client; the
-terminal stays, and `rig attach` is still how a person takes over a seat. Two slices, each its own issue and inflow
+terminal stays, and `crew attach` is still how a person takes over a seat. Two slices, each its own issue and inflow
 plan; slice B depends on slice A.
 
-- **Where it listens.** `rig ui` listens on localhost only. To use it from another device, publish it to the
-  tailnet over HTTPS with `tailscale serve`. Rigs has no login code.
+- **Where it listens.** `crew ui` listens on localhost only. To use it from another device, publish it to the
+  tailnet over HTTPS with `tailscale serve`. Crew has no login code.
 - **A seat's conversation** comes from Claude Code's transcript JSONL file, read-only. `SessionStart` already
   carries `transcript_path`; the daemon stores it on the seat's session row next to the Claude session id (an
   additive migration). Only user, assistant and tool records are read, validated with Effect Schema; unknown record
-  types are skipped. Rigs never writes to the file. The format isn't a public contract, so pin the tested Claude
+  types are skipped. Crew never writes to the file. The format isn't a public contract, so pin the tested Claude
   Code version, as for hooks. Tested with Claude Code 2.1.341.
 - **Updates** come from polling every second or two, not live streaming.
 - **Frontend stack:** React with TSX, bundled by Bun through the Bun.serve HTML import; no router, state library,
   component kit or CSS framework.
 
-1. **See the team.** `rig ui` serves the page on localhost and relays to the daemon. The page shows the team's
+1. **See the team.** `crew ui` serves the page on localhost and relays to the daemon. The page shows the team's
    seats and their state, one seat's conversation from its transcript, and the team's message log, from one new
    daemon endpoint that lists a team's messages.
-   Exit: with a running two-seat team, `rig ui` shows both seats' states updating, a seat's conversation including
+   Exit: with a running two-seat team, `crew ui` shows both seats' states updating, a seat's conversation including
    a reply it just made, and mail between the seats. Reachable from another device through `tailscale serve`
    (a manual check, documented).
 2. **Talk to a seat.** What a person types in the page reaches the seat as mail from them, through the inbox, with
-   the same delivery guarantees as `rig send`. The seat's reply shows up in the conversation view.
+   the same delivery guarantees as `crew send`. The seat's reply shows up in the conversation view.
    Exit: a message typed in the page to an idle seat wakes it, and its reply appears in the page.
 
-**End-to-end check for slice A:** `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-ui.ts` (shared setup in
-`scripts/e2e-lib.ts`; not run by `bun run check` or CI). It starts a two-seat team and `rig ui` on a free port, and
+**End-to-end check for slice A:** `CREW_CLAUDE=~/bin/claude-router bun scripts/e2e-ui.ts` (shared setup in
+`scripts/e2e-lib.ts`; not run by `bun run check` or CI). It starts a two-seat team and `crew ui` on a free port, and
 checks that `/` returns HTML, `/api/seats` shows both seats with states that change as they work, one seat's mail
 to the other is listed by `/api/teams/<team>/messages`, and the receiver's `/api/seats/<seat>/conversation`
 includes its reply (a marker only the message can produce). The script also covers slice B's send: it then sends
@@ -473,39 +473,39 @@ adapter.
 
 ### Phase 6: desktop app
 
-Phase 5 left a page served by `rig ui` on localhost. Phase 6 first adds the two daemon features the app depends on,
+Phase 5 left a page served by `crew ui` on localhost. Phase 6 first adds the two daemon features the app depends on,
 then wraps the same page in a Tauri app for Mac and Linux with the two things a browser tab can't do well: a tray
 icon and native notifications. Everything else stays in the page. Four slices, each its own issue and inflow plan,
 in this order.
 
 - **Shell:** Tauri 2, loading the phase 5 page in the system webview (WKWebView on Mac, WebKitGTK on Linux). Keep
   the Rust to Tauri's setup and config; anything that can live in the page's TypeScript does.
-- **`rig ui` runs as a sidecar.** On launch the app starts `rig ui` on a free port and loads it; on quit it stops it.
-- **The daemon:** if the daemon is down when the app starts, the app runs `rig daemon start` (which also starts hc's
+- **`crew ui` runs as a sidecar.** On launch the app starts `crew ui` on a free port and loads it; on quit it stops it.
+- **The daemon:** if the daemon is down when the app starts, the app runs `crew daemon start` (which also starts hc's
   core). On quit it leaves the daemon running, so the CLI and other clients keep working. Starting the daemon at
   login waits until seats restore on their own (slice 2) has been used for a while.
 - **What needs the person:** a seat that is `blocked` (a permission prompt or dialog) or `dead`, and new mail to the
   person. These are the only events that notify. Turn ends and mail between seats don't.
 - **Updates** come from polling, as in phase 5.
 
-1. **Mail to the person.** Today `user` is only a sender: a seat's `rig send user ...` fails with SeatNotFound.
+1. **Mail to the person.** Today `user` is only a sender: a seat's `crew send user ...` fails with SeatNotFound.
    Add the person as an address seats can send to. Mail to it is stored like any message but never rings a doorbell
    (there is no session to wake). One endpoint lists it; the page shows it and lets the person mark it done. Seat
    guidance tells agents how to reach the person. This is also what replies to an outside client (Hermes, v2 of
    #32) would build on.
-   Exit: a seat's `rig send user` stores a message that the page lists, and marking it done there moves it to `done`.
+   Exit: a seat's `crew send user` stores a message that the page lists, and marking it done there moves it to `done`.
 2. **Seats restore on their own.** On daemon start, seats that were running before it stopped (not stopped with
-   `rig down`) are resumed as `rig up` resumes them today, without a person running `rig up`.
-   Exit: stop hc's core and the daemon with a two-seat team running; `rig daemon start` brings both seats back with
+   `crew down`) are resumed as `crew up` resumes them today, without a person running `crew up`.
+   Exit: stop hc's core and the daemon with a two-seat team running; `crew daemon start` brings both seats back with
    their conversations, and mail queued while they were down arrives.
-   End-to-end check: `RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-autorestore.ts` (shared setup in
-   `scripts/e2e-lib.ts`; not run by `bun run check` or CI). Also checks that a team taken down with `rig down`
+   End-to-end check: `CREW_CLAUDE=~/bin/claude-router bun scripts/e2e-autorestore.ts` (shared setup in
+   `scripts/e2e-lib.ts`; not run by `bun run check` or CI). Also checks that a team taken down with `crew down`
    stays dead after a daemon start.
 3. **A window of its own.** Start with a spike: the phase 5 page in a bare Tauri window on Hyprland (Wayland) and on
    Mac. If WebKitGTK renders it badly or slowly on Wayland, stop and decide before going on (Electrobun or Electron
-   are the fallbacks). Then the app with the `rig ui` sidecar and the daemon start above.
+   are the fallbacks). Then the app with the `crew ui` sidecar and the daemon start above.
    Exit: on both platforms, with the daemon down, the app opens, starts the daemon, shows a running team as the
-   browser does, and leaves no `rig ui` process behind when it quits; the daemon is still running.
+   browser does, and leaves no `crew ui` process behind when it quits; the daemon is still running.
 
    Spike (Linux): Tauri 2.13 with webkit2gtk 2.54 on Hyprland (native Wayland) rendered the page the same as
    Chromium and as fast; no WebKit workaround needed. Mac: pending the owner (`docs/app.md`).
@@ -558,7 +558,7 @@ and failure cases, not code to copy.
 ## Decisions so far
 
 - Rebuild, don't fork. OpenRig is the reference.
-- The CLI binary is `rig`, accepting the name collision with OpenRig's.
+- Renamed (2026-12-12): the project and CLI were renamed from Crew and `crew` to Crew and `crew` (#50), which also ends the name collision with OpenRig's CLI.
 - Stack (2026-12-09): TypeScript on Bun, with Effect. Rust was considered and rejected: no real performance gain
   at this scale, and TypeScript keeps the daemon and the phase 5 chat UI on shared types and gives access to the
   Agent and MCP SDKs. Integrity comes from guardrails, applied from the first prototype so its code can be reused:
@@ -569,9 +569,9 @@ and failure cases, not code to copy.
     `bun:sqlite`.
   - oxfmt for formatting code and config (single quotes, 120 columns). Markdown is formatted by hand.
   - Effect Schema validates everything that crosses a boundary (hook input, socket messages, database rows).
-  - Hooks and `rig` ship as `bun build --compile` binaries, so nothing depends on `PATH` inside a seat.
+  - Hooks and `crew` ship as `bun build --compile` binaries, so nothing depends on `PATH` inside a seat.
 - Claude Code only, interactive by default.
-- herdr-core (`hc`) is the terminal host, behind an interface, in a Rigs-owned `HC_SESSION`. A person views a
+- herdr-core (`hc`) is the terminal host, behind an interface, in a Crew-owned `HC_SESSION`. A person views a
   seat with `hc attach`. Herdr 0.9.5 is the fallback (phase 0 passed on both). Seats launch with `no_parent` and
   `no_notify`, and the launch command removes every inherited `CLAUDE*` variable.
 - Runtime adapters: `claude-code` and `terminal`.
@@ -581,9 +581,9 @@ and failure cases, not code to copy.
 - Phase 3 scope (2026-12-10): two slices, "run a team" then "agents handle their mail", each its own issue and
   inflow plan. Seat guidance is passed per launch with `--append-system-prompt`, built by the daemon for each seat,
   instead of managed blocks in `CLAUDE.md` files. Two seats can share one folder, and it matches passing hooks per
-  launch. Rigs writes nothing into a seat's folder.
+  launch. Crew writes nothing into a seat's folder.
 - Phase 4 scope (2026-12-10): two slices, "bring seats back" then "don't lose mail". Restore happens on request:
-  `rig up` resumes a team's dead seats; the daemon never relaunches a seat on its own. Cut: replacing a session
+  `crew up` resumes a team's dead seats; the daemon never relaunches a seat on its own. Cut: replacing a session
   when its context fills (Claude Code compacts on its own, and guidance survives `/compact`, shown in phase 3
   slice B), and new liveness checks (hc's exit events, the startup reconcile and the waking timeout already catch
   dead seats).
@@ -598,9 +598,9 @@ and failure cases, not code to copy.
   reports attached viewers.
 - No startup layout; Herdr handles viewing.
 - Chat UI later, as phase 5.
-- Phase 5 scope (2026-12-10): a local web page started by `rig ui`, a small Bun server that serves the page and
+- Phase 5 scope (2026-12-10): a local web page started by `crew ui`, a small Bun server that serves the page and
   relays to the daemon, which keeps its unix socket only. Two slices, "see the team" then "talk to a seat". It
-  listens on localhost; other devices reach it through `tailscale serve`, and Rigs has no login code. A seat's
+  listens on localhost; other devices reach it through `tailscale serve`, and Crew has no login code. A seat's
   conversation is read from Claude Code's transcript file (path stored from `SessionStart`), never written. Typed
   text reaches a seat as inbox mail. Cut: logins, multi-user, remote access beyond `tailscale serve`, starting
   teams or editing specs from the page, live streaming (poll instead), replacing the terminal. A desktop app is
@@ -614,7 +614,7 @@ and failure cases, not code to copy.
   optional per-seat override. The daemon must remove any inherited `CLAUDE_CONFIG_DIR` from a seat's environment
   unless the spec pins one: the launcher lets an exported value win, so a daemon started from a personal session
   would otherwise push every seat onto the personal account. Restores (`claude --resume`) must use the
-  same folder, because session transcripts are stored inside it. Rigs' own hooks are passed per launch, not written
+  same folder, because session transcripts are stored inside it. Crew' own hooks are passed per launch, not written
   into either folder's settings.
 - Worktrees are split by account, in one folder per account (`<account folder>/<repo>/<name>`). The work
   folder is in the launcher's list of work paths, so its seats route to the work account. Create them with plain
