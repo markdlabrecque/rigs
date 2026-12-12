@@ -28,14 +28,6 @@ export const resolveUiPort = (env: Readonly<Record<string, string | undefined>>)
 
 const errorResponse = (status: number, error: string) => Response.json({ error }, { status });
 
-const decodeParam = (value: string) => {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-};
-
 /** Refuses a request that isn't JSON (415) or that comes from another origin (403); undefined when it is fine. */
 const checkRequest = (req: Request) => {
   const mediaType = (req.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase();
@@ -95,7 +87,7 @@ export const serveUi = (options: { socket: string; port: number }) => {
       '/': indexHtml,
       '/api/seats': () => relay(socket, SeatsResponse, (client) => client.seats.ps()),
       '/api/seats/:seat/conversation': (req) => {
-        const seat = decodeParam(req.params.seat);
+        const seat = req.params.seat;
         return relay(socket, ConversationResponse, (client) =>
           Effect.gen(function* () {
             const found = yield* client.seats.get({ params: { seat } });
@@ -106,7 +98,7 @@ export const serveUi = (options: { socket: string; port: number }) => {
         );
       },
       '/api/teams/:team/messages': (req) => {
-        const team = decodeParam(req.params.team);
+        const team = req.params.team;
         return relay(socket, MessagesResponse, (client) => client.teams.messages({ params: { team } }));
       },
       '/api/user/messages': () =>
@@ -137,7 +129,7 @@ export const serveUi = (options: { socket: string; port: number }) => {
       },
       '/api/seats/:seat/messages': {
         POST: async (req) => {
-          const seat = decodeParam(req.params.seat);
+          const seat = req.params.seat;
           const refused = checkRequest(req);
           if (refused !== undefined) {
             return refused;

@@ -7,6 +7,9 @@
     "//#lint": {
       "inputs": ["**/*.{ts,tsx,js,mjs,cjs,json}", "!**/node_modules/**", "!.turbo/**"]
     },
+    "build": {
+      "cache": false
+    },
     "typecheck": {
       "dependsOn": ["^typecheck"],
       "inputs": ["src/**", "tsconfig.json", "package.json", "$TURBO_ROOT$/tsconfig.base.json"]

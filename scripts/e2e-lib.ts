@@ -37,6 +37,9 @@ export const log = (message: string) => {
 /** Counts the times `needle` appears in `text`. */
 export const countOf = (text: string, needle: string): number => text.split(needle).length - 1;
 
+/** Matches `left-right` in a reply, allowing spaces around the dash (Claude sometimes writes `ACK - 12`). */
+export const dashed = (left: string, right: string | number) => new RegExp(`${left}\\s*-\\s*${right}`);
+
 /** Polls `probe` every 500 ms until it returns a value, or fails after `timeoutMs`. */
 export const until = async <T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined>): Promise<T> => {
   const deadline = Date.now() + timeoutMs;
@@ -143,13 +146,14 @@ export const makeHarness = (options: {
   };
 
   /** Waits until the seat's pane holds `needle`, failing at once if the seat is blocked. Dumps the pane on failure. */
-  const waitPane = async (seat: string, needle: string, timeoutMs = 180_000) => {
+  const waitPane = async (seat: string, needle: string | RegExp, timeoutMs = 180_000) => {
     try {
-      await until(`${JSON.stringify(needle)} in the pane of ${seat}`, timeoutMs, async () => {
+      await until(`${String(needle)} in the pane of ${seat}`, timeoutMs, async () => {
         if ((await seatStatus(seat)) === 'blocked') {
           throw new Error(`seat ${seat} is blocked (a permission prompt?)\n${await readPane(seat)}`);
         }
-        return (await readPane(seat)).includes(needle) ? true : undefined;
+        const pane = await readPane(seat);
+        return (typeof needle === 'string' ? pane.includes(needle) : needle.test(pane)) ? true : undefined;
       });
     } catch (error) {
       log(`pane of ${seat}:\n${await readPane(seat)}`);

@@ -18,7 +18,7 @@
  */
 
 import { hcName } from '../packages/core/src/seat.ts';
-import { log, makeHarness, sleep } from './e2e-lib.ts';
+import { dashed, log, makeHarness, sleep } from './e2e-lib.ts';
 
 const h = makeHarness({ name: 'autorestore', startDaemon: false });
 
@@ -66,7 +66,7 @@ await h.main(async () => {
       `Remember this codeword: ${words.get(name)}. Reply with one line only: the word ACK, a dash, then ${n}.`,
     );
     log(`rig send: ${sent}`);
-    await h.waitPane(addr(name), `ACK-${n}`);
+    await h.waitPane(addr(name), dashed('ACK', n));
     await h.waitReady(addr(name));
   }
 
@@ -92,7 +92,7 @@ await h.main(async () => {
   await waitStates('both seats to be live again, without rig up', false, 180_000);
   h.check(true, 'rig daemon start brought both seats back (rig ps shows them live)');
   for (const name of names) {
-    const needle = `${words.get(name)}-${markers.get(name)}`;
+    const needle = dashed(words.get(name) ?? '', markers.get(name) ?? '');
     let ok = true;
     await h.waitPane(addr(name), needle, 240_000).catch(() => {
       ok = false;
