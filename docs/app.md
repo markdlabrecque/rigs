@@ -3,9 +3,9 @@
 `packages/app` (`@rigs/app`) is a Tauri 2 app: one window, titled "Rigs", on the page `rig ui` serves. The `rig`
 CLI is bundled as a Tauri sidecar (`bundle.externalBin`, shell permission scoped to it). On start the app runs
 `rig daemon start` and waits for it, then runs `rig ui` with `RIGS_UI_PORT=0`, reads its `rig ui: http://127.0.0.1:<port>`
-line, prints that line to its own stdout and opens the window on that URL. Closing the window only hides it; the app keeps
-running in the tray. When the app quits (Quit in the tray menu) it kills the `rig ui` child. The daemon is never stopped. If `rig daemon start` exits non-zero,
-the app prints its stderr and exits 1 without a window.
+line, prints that line to its own stdout and opens the window on that URL. Closing the window only hides it; the app
+keeps running in the tray. When the app quits (Quit in the tray menu) it kills the `rig ui` child. The daemon is never
+stopped. If `rig daemon start` exits non-zero, the app prints its stderr and exits 1 without a window.
 
 Both sidecars get the app's environment unchanged (`HC_SESSION`, `RIGS_SOCKET`, `RIGS_STATE_DIR`, `RIGS_DAEMON` and
 so on), so the app must be launched from a shell that has it.
