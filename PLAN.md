@@ -155,6 +155,9 @@ The stack is TypeScript on Bun with Effect; see "Decisions so far".
 - **Seat guidance:** text the daemon builds per seat and passes at launch with `--append-system-prompt`: who the
   agent is, who its teammates are, how to send, read and close messages, then the role text from the seat's guidance
   file. Rigs writes nothing into the seat's folder.
+- **External clients:** Hermes (the owner's agent) reaches Rigs through the skill in `skills/hermes/rigs`, which
+  drives the `rig` CLI. It is send-only: messages go to `lead@<team>` as the `user` sender, and Hermes gets no
+  reply (see #32).
 
 ## CLI
 
