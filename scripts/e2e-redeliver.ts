@@ -7,10 +7,10 @@
  *   bun scripts/e2e-redeliver.ts
  *
  * Environment:
- *   RIGS_CLAUDE            the command that starts Claude Code (default `claude`); use `~/bin/claude-router`.
- *   RIGS_E2E_TRUSTED_DIR   a folder already trusted in the seat's account (default: this repository).
+ *   CREW_CLAUDE            the command that starts Claude Code (default `claude`); use `~/bin/claude-router`.
+ *   CREW_E2E_TRUSTED_DIR   a folder already trusted in the seat's account (default: this repository).
  *
- * It starts an hc core and the daemon (with RIGS_REDELIVERY_TIMEOUT_MS=20000) in a temporary HC_SESSION and state
+ * It starts an hc core and the daemon (with CREW_REDELIVERY_TIMEOUT_MS=20000) in a temporary HC_SESSION and state
  * folder, starts one seat, then checks that:
  *   1. a message the seat answers but does not claim is handed over again: the database shows it delivered again
  *      (delivered_at later than the first delivery), and the seat's reply shows up in the pane a second time.
@@ -29,17 +29,17 @@ import { countOf, log, makeHarness, sleep } from './e2e-lib.ts';
 const REDELIVERY_MS = 20_000;
 
 const h = makeHarness({ name: 'redeliver' });
-h.env['RIGS_REDELIVERY_TIMEOUT_MS'] = String(REDELIVERY_MS);
+h.env['CREW_REDELIVERY_TIMEOUT_MS'] = String(REDELIVERY_MS);
 
 const seat = 'redeliver@redeliver';
 
-/** Sends `body` to the seat and returns the message id printed by `rig send` (`<id> <state>`). */
+/** Sends `body` to the seat and returns the message id printed by `crew send` (`<id> <state>`). */
 const send = async (body: string) => {
-  const sent = await h.run([h.rigBinary, 'send', seat, body]);
-  log(`rig send: ${sent}`);
+  const sent = await h.run([h.crewBinary, 'send', seat, body]);
+  log(`crew send: ${sent}`);
   const id = sent.split(/\s+/)[0];
   if (id === undefined || id === '') {
-    throw new Error(`rig send printed no message id: ${sent}`);
+    throw new Error(`crew send printed no message id: ${sent}`);
   }
   return id;
 };
@@ -64,7 +64,7 @@ interface Row {
 let db: Database | undefined;
 h.onCleanup(() => db?.close());
 const row = (id: string): Row | undefined => {
-  db ??= new Database(join(h.stateDir, 'rigs.db'));
+  db ??= new Database(join(h.stateDir, 'crew.db'));
   return db.query<Row, [number]>('SELECT state, delivered_at FROM messages WHERE id = ?').get(Number(id)) ?? undefined;
 };
 
@@ -78,14 +78,14 @@ const makeMarker = (prefix: string, rule: string) => {
 
 await h.main(async () => {
   const started = await h.up('redeliver', [{ name: 'redeliver', cwd: h.trustedDir }]);
-  log(`rig up in ${h.trustedDir}: exit ${started.code} ${started.out}`);
+  log(`crew up in ${h.trustedDir}: exit ${started.code} ${started.out}`);
   await h.waitReady(seat);
   log('seat is idle');
 
   // Message 1: answered but never claimed, so the daemon requeues it and hands it over again.
   const unclaimed = makeMarker(
     'SEEN',
-    'Do NOT run rig inbox claim or rig inbox done for this message. Reply every time this message reaches you, even if you have answered it before.',
+    'Do NOT run crew inbox claim or crew inbox done for this message. Reply every time this message reaches you, even if you have answered it before.',
   );
   const unclaimedId = await send(unclaimed.ask);
   await waitFor('the first reply', 180_000, (pane) => countOf(pane, unclaimed.marker) >= 1);
@@ -121,7 +121,7 @@ await h.main(async () => {
   // Message 2: claimed by the seat, so it must not come back.
   const claimed = makeMarker(
     'CLAIMED',
-    'Before replying, run rig inbox claim with the id from the "[rig] Message" line of this message.',
+    'Before replying, run crew inbox claim with the id from the "[crew] Message" line of this message.',
   );
   const claimedId = await send(claimed.ask);
   await waitFor('the claimed message reply', 180_000, (pane) => countOf(pane, claimed.marker) >= 1);

@@ -3,19 +3,19 @@
  * End to end: seat guidance and the inbox. Runs against real Claude Code and hc, so it is not part of
  * `bun run check` or CI. Run it from the repository root:
  *
- *   RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-inbox.ts
+ *   CREW_CLAUDE=~/bin/claude-router bun scripts/e2e-inbox.ts
  *
  * Environment:
- *   RIGS_CLAUDE            the command that starts Claude Code (default `claude`).
- *   RIGS_E2E_TRUSTED_DIR   a folder already trusted in the seat's account (default: this repository).
+ *   CREW_CLAUDE            the command that starts Claude Code (default `claude`).
+ *   CREW_E2E_TRUSTED_DIR   a folder already trusted in the seat's account (default: this repository).
  *
- * A two-seat team is started by `rig up`, in the default permission mode. It checks that:
+ * A two-seat team is started by `crew up`, in the default permission mode. It checks that:
  *   1. a seat answers "who are you and who are your teammates?" from its guidance alone,
- *   2. that seat sends with `rig send` and the other claims and closes with `rig inbox`, with no permission prompt
+ *   2. that seat sends with `crew send` and the other claims and closes with `crew inbox`, with no permission prompt
  *      (hc never reports a seat blocked) and the message ends `done` in the daemon's database; the same for a
  *      message sent from outside,
  *   3. after `/clear` and after `/compact` the seat still knows its name,
- *   4. `rig ps --seat` shows the stored guidance.
+ *   4. `crew ps --seat` shows the stored guidance.
  */
 import { Database } from 'bun:sqlite';
 import { writeFileSync } from 'node:fs';
@@ -29,10 +29,10 @@ const h = makeHarness({ name: 'inbox' });
 const team = 'pair';
 const lead = `lead@${team}`;
 const helper = `helper@${team}`;
-const leadRole = 'ROLE-LEAD: you coordinate. When asked to send a message, use the rig send command.';
+const leadRole = 'ROLE-LEAD: you coordinate. When asked to send a message, use the crew send command.';
 const helperRole =
-  'ROLE-HELPER: you do what messages ask. When you see "[rig] You have new messages.", run rig inbox, claim ' +
-  'each message with rig inbox claim <id>, do what it asks, then run rig inbox done <id>.';
+  'ROLE-HELPER: you do what messages ask. When you see "[crew] You have new messages.", run crew inbox, claim ' +
+  'each message with crew inbox claim <id>, do what it asks, then run crew inbox done <id>.';
 
 const rand = () => Math.floor(Math.random() * 1e9);
 
@@ -71,7 +71,7 @@ const askName = async (seat: string, label: string) => {
 };
 
 const messagesFor = (seat: string, sender: string, needle: string): Array<{ id: number; state: string }> => {
-  const db = new Database(join(h.stateDir, 'rigs.db'), { readonly: true });
+  const db = new Database(join(h.stateDir, 'crew.db'), { readonly: true });
   try {
     const found: Array<{ id: number; state: string }> = [];
     for (const row of db
@@ -138,10 +138,10 @@ await h.main(async () => {
   h.trackSeat(hcName(lead));
   h.trackSeat(hcName(helper));
 
-  const up = Bun.spawn([h.rigBinary, 'up', spec], { cwd: h.root, env: h.env, stdout: 'pipe', stderr: 'pipe' });
+  const up = Bun.spawn([h.crewBinary, 'up', spec], { cwd: h.root, env: h.env, stdout: 'pipe', stderr: 'pipe' });
   const [upOut, upErr] = await Promise.all([new Response(up.stdout).text(), new Response(up.stderr).text()]);
-  log(`rig up: ${upOut.trim()} ${upErr.trim()}`);
-  h.check((await up.exited) === 0, 'rig up exits 0 (no seat blocked)');
+  log(`crew up: ${upOut.trim()} ${upErr.trim()}`);
+  h.check((await up.exited) === 0, 'crew up exits 0 (no seat blocked)');
   await h.waitReady(lead);
   await h.waitReady(helper);
 
@@ -153,16 +153,16 @@ await h.main(async () => {
   h.check(answer.includes(lead) && answer.includes(helper), `${lead} names itself and its teammate ${helper}`);
   await h.waitReady(lead);
 
-  // rig send from a seat, rig inbox claim and done by the other, with no permission prompt.
+  // crew send from a seat, crew inbox claim and done by the other, with no permission prompt.
   const marker = `MSG${rand()}`;
-  await type(lead, `Use the rig send command to send ${helper} this message: Reply with one line: ${marker}`);
+  await type(lead, `Use the crew send command to send ${helper} this message: Reply with one line: ${marker}`);
   await waitDone(helper, lead, marker, `the message from ${lead} to ${helper}`);
   await waitPane(helper, `${marker}`);
 
   // A message sent from outside the team.
   const outside = `OUT${rand()}`;
-  const sent = await h.run([h.rigBinary, 'send', helper, `Reply with one line: ${outside}`]);
-  log(`rig send: ${sent}`);
+  const sent = await h.run([h.crewBinary, 'send', helper, `Reply with one line: ${outside}`]);
+  log(`crew send: ${sent}`);
   await waitDone(helper, 'user', outside, 'a message sent from outside');
 
   // The name survives /clear and /compact.
@@ -178,9 +178,9 @@ await h.main(async () => {
   await askName(lead, 'after /compact');
 
   // The stored guidance.
-  const stored = await h.run([h.rigBinary, 'ps', '--seat', lead]);
+  const stored = await h.run([h.crewBinary, 'ps', '--seat', lead]);
   h.check(
     stored.includes(lead) && stored.includes(helper) && stored.includes(leadRole),
-    `rig ps --seat ${lead} shows the stored guidance`,
+    `crew ps --seat ${lead} shows the stored guidance`,
   );
 });

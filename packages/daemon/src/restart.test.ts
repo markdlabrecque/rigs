@@ -62,7 +62,7 @@ const daemonLayer = (
       Layer.succeed(LaunchConfig, {
         settingsFile: '/s.json',
         socket: '/r.sock',
-        rigPath: '/bin/rig',
+        crewPath: '/bin/crew',
         env,
         settleTimeoutMillis: 0,
       }),
@@ -86,8 +86,8 @@ const snapshot = Effect.gen(function* () {
 });
 
 const restart = (fate: Fate, later: Map<string, Stream.Stream<SeatEvent>> = new Map()) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rigs-restart-'));
-  const file = join(dir, 'rigs.db');
+  const dir = mkdtempSync(join(tmpdir(), 'crew-restart-'));
+  const file = join(dir, 'crew.db');
   const fates = new Map<string, Fate>([['a', 'live']]);
   const host = makeHost(fates, later);
   return Effect.gen(function* () {
@@ -162,8 +162,8 @@ describe('restart', () => {
 
 /** Restarts a daemon whose seat `a` is busy with mail queued (or not), while hc reports `hc`. */
 const reconcileBusy = (hc: string, withMail: boolean) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rigs-restart-'));
-  const file = join(dir, 'rigs.db');
+  const dir = mkdtempSync(join(tmpdir(), 'crew-restart-'));
+  const file = join(dir, 'crew.db');
   const hcStatus = { value: 'working' };
   const sent: Array<string> = [];
   const host = makeHost(new Map<string, Fate>([['a', 'live']]), new Map(), hcStatus, sent);
@@ -244,8 +244,8 @@ interface RestoreOptions {
 
 /** Runs a daemon that started seat `a@t`, then a restarted daemon that reconciles and restores seats. */
 const restore = (options: RestoreOptions) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rigs-restart-'));
-  const file = join(dir, 'rigs.db');
+  const dir = mkdtempSync(join(tmpdir(), 'crew-restart-'));
+  const file = join(dir, 'crew.db');
   const fates = new Map<string, Fate>([['a@t', 'live']]);
   const hcStatus = { value: 'working' };
   const sent: Array<string> = [];
@@ -253,7 +253,7 @@ const restore = (options: RestoreOptions) => {
   const later = new Map<string, Stream.Stream<SeatEvent>>();
   const onKill = { run: Effect.void as Effect.Effect<unknown> };
   const host = makeHost(fates, later, hcStatus, sent, launches, 'live', onKill);
-  const env = options.launcher === false ? {} : { RIGS_CLAUDE: '/bin/launcher' };
+  const env = options.launcher === false ? {} : { CREW_CLAUDE: '/bin/launcher' };
   return Effect.gen(function* () {
     yield* Effect.gen(function* () {
       yield* startSeat({ seat: 'a@t', cwd: '/w', team: 't', account: options.account, guidance: 'be a' });
@@ -322,7 +322,7 @@ describe('restoring seats on start', () => {
     ),
   );
 
-  it.live('leaves a seat stopped by rig down dead', () =>
+  it.live('leaves a seat stopped by crew down dead', () =>
     restore({ fate: 'gone', stopped: true }).pipe(
       Effect.tap(({ state, launches }) =>
         Effect.sync(() => {
@@ -333,7 +333,7 @@ describe('restoring seats on start', () => {
     ),
   );
 
-  it.live('leaves a seat dead when its Finished event arrived before rig down', () =>
+  it.live('leaves a seat dead when its Finished event arrived before crew down', () =>
     restore({ fate: 'gone', stopped: true, finishedBeforeDown: true }).pipe(
       Effect.tap(({ state, launches }) =>
         Effect.sync(() => {

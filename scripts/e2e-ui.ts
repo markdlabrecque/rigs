@@ -1,15 +1,15 @@
 #!/usr/bin/env bun
 /**
- * End to end: `rig ui` over a running two-seat team. Runs against real Claude Code and hc, so it is not part of
+ * End to end: `crew ui` over a running two-seat team. Runs against real Claude Code and hc, so it is not part of
  * `bun run check` or CI. Run it from the repository root:
  *
- *   RIGS_CLAUDE=~/bin/claude-router bun scripts/e2e-ui.ts
+ *   CREW_CLAUDE=~/bin/claude-router bun scripts/e2e-ui.ts
  *
  * Environment:
- *   RIGS_CLAUDE            the command that starts Claude Code (default `claude`).
- *   RIGS_E2E_TRUSTED_DIR   a folder already trusted in the seat's account (default: this repository).
+ *   CREW_CLAUDE            the command that starts Claude Code (default `claude`).
+ *   CREW_E2E_TRUSTED_DIR   a folder already trusted in the seat's account (default: this repository).
  *
- * It starts a two-seat team, starts `rig ui` on a free port and checks that:
+ * It starts a two-seat team, starts `crew ui` on a free port and checks that:
  *   1. `/` returns HTML,
  *   2. `/api/seats` lists both seats, and their states change while they work (busy, then idle again),
  *   3. one seat mails the other and `/api/teams/<team>/messages` lists that message,
@@ -18,7 +18,7 @@
  *   5. with both seats idle, a POST to `/api/seats/<seat>/messages` (the page's send box) is listed in the team log
  *      from `user`, wakes the seat (it shows busy or waking), and the seat's reply, carrying a fresh marker,
  *      appears in its conversation; both seats are idle at the end,
- *   6. a seat asked to `rig send user <marker>` shows up in `/api/user/messages`; POST done removes it.
+ *   6. a seat asked to `crew send user <marker>` shows up in `/api/user/messages`; POST done removes it.
  */
 import { Schema } from 'effect';
 
@@ -82,21 +82,21 @@ await h.main(async () => {
     { name: 'alpha', cwd: h.trustedDir },
     { name: 'beta', cwd: h.trustedDir },
   ]);
-  log(`rig up: ${up.out}`);
+  log(`crew up: ${up.out}`);
   await h.waitReady(seatA);
   await h.waitReady(seatB);
 
   const port = freePort();
   const base = `http://127.0.0.1:${port}`;
-  const ui = Bun.spawn([h.rigBinary, 'ui'], {
+  const ui = Bun.spawn([h.crewBinary, 'ui'], {
     cwd: h.root,
-    env: { ...h.env, RIGS_UI_PORT: String(port) },
+    env: { ...h.env, CREW_UI_PORT: String(port) },
     stdout: 'inherit',
     stderr: 'inherit',
   });
   h.onCleanup(() => ui.kill());
 
-  const page = await h.until('rig ui to answer on /', 30_000, async () => {
+  const page = await h.until('crew ui to answer on /', 30_000, async () => {
     try {
       return await fetch(`${base}/`);
     } catch {
@@ -120,10 +120,10 @@ await h.main(async () => {
   const marker = `UI${rand()}`;
   const reply = `REPLY-${marker}`;
   const ask =
-    `Use the rig send command to send ${seatB} this message: Reply with one line and nothing else: ` +
+    `Use the crew send command to send ${seatB} this message: Reply with one line and nothing else: ` +
     `the text REPLY- immediately followed by ${marker}`;
-  const sent = await h.run([h.rigBinary, 'send', seatA, ask]);
-  log(`rig send: ${sent}`);
+  const sent = await h.run([h.crewBinary, 'send', seatA, ask]);
+  log(`crew send: ${sent}`);
 
   // The states change as the seats work: some seat shows busy, and both come back to idle.
   const sawBusy = await h
@@ -208,7 +208,7 @@ await h.main(async () => {
 
   // Mail to the person: a seat sends to `user`, the page's route lists it, and Done removes it.
   const marker3 = `UIMAIL${rand()}`;
-  await h.run([h.rigBinary, 'send', seatA, `Use the rig send command to send user this message: ${marker3}`]);
+  await h.run([h.crewBinary, 'send', seatA, `Use the crew send command to send user this message: ${marker3}`]);
   const mail = await h.until(`${marker3} in /api/user/messages`, 180_000, async () => {
     const body = await getJson(base, '/api/user/messages', UserMailResponse);
     return body.messages.find((m) => m.body.includes(marker3));

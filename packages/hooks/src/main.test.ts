@@ -25,44 +25,44 @@ const runHook = async (args: ReadonlyArray<string>, stdin: string, env: Record<s
   return { stdout, stderr, code };
 };
 
-describe('rig-hook', () => {
+describe('crew-hook', () => {
   let dir = '';
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'rig-hook-'));
+    dir = mkdtempSync(join(tmpdir(), 'crew-hook-'));
   });
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
   });
 
   it('fails clearly on an unknown event', async () => {
-    const result = await runHook(['nope'], '{}', { RIGS_SEAT: 'a' });
+    const result = await runHook(['nope'], '{}', { CREW_SEAT: 'a' });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toMatch(/unknown event "nope"/);
   });
 
   it('fails clearly on input that is not JSON', async () => {
-    const result = await runHook(['prompt-submit'], 'not json', { RIGS_SEAT: 'a' });
+    const result = await runHook(['prompt-submit'], 'not json', { CREW_SEAT: 'a' });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toMatch(/not valid JSON/);
   });
 
   it('fails clearly on input missing a field', async () => {
     const { prompt_id: _omit, ...rest } = goodInput;
-    const result = await runHook(['prompt-submit'], JSON.stringify(rest), { RIGS_SEAT: 'a' });
+    const result = await runHook(['prompt-submit'], JSON.stringify(rest), { CREW_SEAT: 'a' });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toMatch(/invalid UserPromptSubmit input[\s\S]*prompt_id/);
   });
 
-  it('fails clearly without RIGS_SEAT', async () => {
+  it('fails clearly without CREW_SEAT', async () => {
     const result = await runHook(['prompt-submit'], JSON.stringify(goodInput), {});
     expect(result.code).not.toBe(0);
-    expect(result.stderr).toMatch(/RIGS_SEAT/);
+    expect(result.stderr).toMatch(/CREW_SEAT/);
   });
 
   it('fails clearly when the daemon socket is missing', async () => {
     const result = await runHook(['prompt-submit'], JSON.stringify(goodInput), {
-      RIGS_SEAT: 'a',
-      RIGS_SOCKET: join(dir, 'missing.sock'),
+      CREW_SEAT: 'a',
+      CREW_SOCKET: join(dir, 'missing.sock'),
     });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toMatch(/cannot reach the daemon/);
@@ -81,8 +81,8 @@ describe('rig-hook', () => {
     });
     try {
       const result = await runHook(['prompt-submit'], JSON.stringify({ ...goodInput, extra: 1 }), {
-        RIGS_SEAT: 'seat-a',
-        RIGS_SOCKET: socket,
+        CREW_SEAT: 'seat-a',
+        CREW_SOCKET: socket,
       });
       expect(result.stderr).toBe('');
       expect(result.code).toBe(0);
@@ -121,7 +121,7 @@ describe('rig-hook', () => {
     });
     try {
       for (const mode of ['post-tool-use', 'stop'] as const) {
-        const result = await runHook([mode], JSON.stringify(inputs[mode]), { RIGS_SEAT: 'a', RIGS_SOCKET: socket });
+        const result = await runHook([mode], JSON.stringify(inputs[mode]), { CREW_SEAT: 'a', CREW_SOCKET: socket });
         expect(result.stderr).toBe('');
         expect(JSON.parse(result.stdout)).toEqual(replies[mode]);
       }
@@ -150,7 +150,7 @@ describe('rig-hook', () => {
       },
     });
     try {
-      const result = await runHook(['session-start'], JSON.stringify(input), { RIGS_SEAT: 'a', RIGS_SOCKET: socket });
+      const result = await runHook(['session-start'], JSON.stringify(input), { CREW_SEAT: 'a', CREW_SOCKET: socket });
       expect(result.stderr).toBe('');
       expect(result.stdout.trim()).toBe('{}');
       expect(paths).toEqual(['/hooks/session-start?seat=a']);
