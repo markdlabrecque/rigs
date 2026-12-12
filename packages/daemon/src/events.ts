@@ -1,6 +1,6 @@
 import { Context, Deferred, Duration, Effect, Fiber, Layer, Queue, Scope, Stream } from 'effect';
-import { Inbox } from '@rigs/core';
-import type { SeatEvent } from '@rigs/core';
+import { Inbox } from '@crew/core';
+import type { SeatEvent } from '@crew/core';
 
 import { TerminalHost } from './host/index.ts';
 

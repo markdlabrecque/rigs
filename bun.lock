@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "rigs",
+      "name": "crew",
       "devDependencies": {
         "@cloudflare/oxlint-config": "0.2.0",
         "@effect/vitest": "4.2.1",
@@ -17,55 +17,55 @@
       },
     },
     "packages/api": {
-      "name": "@rigs/api",
+      "name": "@crew/api",
       "dependencies": {
-        "@rigs/core": "workspace:*",
+        "@crew/core": "workspace:*",
         "effect": "4.2.1",
       },
     },
     "packages/app": {
-      "name": "@rigs/app",
+      "name": "@crew/app",
       "devDependencies": {
         "@tauri-apps/cli": "2.13.0",
       },
     },
     "packages/cli": {
-      "name": "@rigs/cli",
+      "name": "@crew/cli",
       "dependencies": {
-        "@rigs/api": "workspace:*",
-        "@rigs/core": "workspace:*",
-        "@rigs/ui": "workspace:*",
+        "@crew/api": "workspace:*",
+        "@crew/core": "workspace:*",
+        "@crew/ui": "workspace:*",
         "effect": "4.2.1",
       },
     },
     "packages/core": {
-      "name": "@rigs/core",
+      "name": "@crew/core",
       "dependencies": {
         "@effect/sql-sqlite-bun": "4.2.1",
         "effect": "4.2.1",
       },
     },
     "packages/daemon": {
-      "name": "@rigs/daemon",
+      "name": "@crew/daemon",
       "dependencies": {
         "@effect/platform-bun": "4.2.1",
         "@effect/sql-sqlite-bun": "4.2.1",
-        "@rigs/api": "workspace:*",
-        "@rigs/core": "workspace:*",
+        "@crew/api": "workspace:*",
+        "@crew/core": "workspace:*",
         "effect": "4.2.1",
       },
     },
     "packages/hooks": {
-      "name": "@rigs/hooks",
+      "name": "@crew/hooks",
       "dependencies": {
-        "@rigs/api": "workspace:*",
+        "@crew/api": "workspace:*",
         "effect": "4.2.1",
       },
     },
     "packages/ui": {
-      "name": "@rigs/ui",
+      "name": "@crew/ui",
       "dependencies": {
-        "@rigs/api": "workspace:*",
+        "@crew/api": "workspace:*",
         "@tauri-apps/api": "2.13.0",
         "@tauri-apps/plugin-notification": "2.8.1",
         "effect": "4.2.1",
@@ -177,19 +177,19 @@
 
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.97.0", "", { "os": "win32", "cpu": "x64" }, "sha512-zLJxu29XS+qosbfcKiwCap8tuHmSpGAWY3HYKSg60rd4xaEOucVqqlJaU6Ee60zPivahQGOHrfKxro5n5p59ww=="],
 
-    "@rigs/api": ["@rigs/api@workspace:packages/api"],
+    "@crew/api": ["@crew/api@workspace:packages/api"],
 
-    "@rigs/app": ["@rigs/app@workspace:packages/app"],
+    "@crew/app": ["@crew/app@workspace:packages/app"],
 
-    "@rigs/cli": ["@rigs/cli@workspace:packages/cli"],
+    "@crew/cli": ["@crew/cli@workspace:packages/cli"],
 
-    "@rigs/core": ["@rigs/core@workspace:packages/core"],
+    "@crew/core": ["@crew/core@workspace:packages/core"],
 
-    "@rigs/daemon": ["@rigs/daemon@workspace:packages/daemon"],
+    "@crew/daemon": ["@crew/daemon@workspace:packages/daemon"],
 
-    "@rigs/hooks": ["@rigs/hooks@workspace:packages/hooks"],
+    "@crew/hooks": ["@crew/hooks@workspace:packages/hooks"],
 
-    "@rigs/ui": ["@rigs/ui@workspace:packages/ui"],
+    "@crew/ui": ["@crew/ui@workspace:packages/ui"],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.4.0", "", { "os": "android", "cpu": "arm" }, "sha512-XvouOmCwiV6erLhn4u3gtzT3RE/tXmtG+0HS4r7t1sbUmSLzK4ZUsi8/dexfb/jGEgmjdh+9vWjsOz6pjpHw0Q=="],
 

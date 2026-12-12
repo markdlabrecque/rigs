@@ -4,7 +4,7 @@ import {
   PsResponse,
   SendResponse,
   TeamMessagesResponse,
-} from '@rigs/api/schemas';
+} from '@crew/api/schemas';
 import { Schema } from 'effect';
 
 /** One entry of a seat's conversation, as `readTranscript` returns it. */

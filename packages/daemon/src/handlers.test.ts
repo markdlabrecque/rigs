@@ -10,9 +10,9 @@ import { BunHttpServer } from '@effect/platform-bun';
 import { SqlClient } from 'effect/sql';
 import { HttpRouter } from 'effect/http';
 import { HttpApiBuilder } from 'effect/http-api';
-import { RigsApi } from '@rigs/api/http';
-import { Inbox, InboxMigrations } from '@rigs/core';
-import type { SeatEvent } from '@rigs/core';
+import { CrewApi } from '@crew/api/http';
+import { Inbox, InboxMigrations } from '@crew/core';
+import type { SeatEvent } from '@crew/core';
 
 import { SeatFollower } from './events.ts';
 import {
@@ -296,7 +296,7 @@ describe('handlers', () => {
     );
     return Effect.gen(function* () {
       const inbox = yield* Inbox;
-      const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+      const ApiLive = HttpApiBuilder.layer(CrewApi).pipe(Layer.provide(HandlersLive));
       const follower = yield* SeatFollower;
       const host = yield* TerminalHost;
       const services = Context.make(Inbox, inbox).pipe(
@@ -365,7 +365,7 @@ describe('POST /messages', () => {
           settleTimeoutMillis: 0,
         }),
       );
-      const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+      const ApiLive = HttpApiBuilder.layer(CrewApi).pipe(Layer.provide(HandlersLive));
       const web = HttpRouter.toWebHandler(ApiLive.pipe(Layer.provide(BunHttpServer.layerHttpServices)));
       const response = yield* Effect.promise(() =>
         web.handler(

@@ -1,6 +1,6 @@
 import { Effect, Layer, Option, Result, Schema, Stream } from 'effect';
-import { Blocked, Finished, hcName, TurnEnded, TurnStarted } from '@rigs/core';
-import type { SeatEvent } from '@rigs/core';
+import { Blocked, Finished, hcName, TurnEnded, TurnStarted } from '@crew/core';
+import type { SeatEvent } from '@crew/core';
 
 import { connect } from './hc-rpc.ts';
 import type { HcConnection } from './hc-rpc.ts';

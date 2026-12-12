@@ -1,9 +1,9 @@
-import { resolveSocketPath } from '@rigs/api/schemas';
-import { loadTeamSpec } from '@rigs/core';
-import type { TeamSpecOverrides } from '@rigs/core';
+import { resolveSocketPath } from '@crew/api/schemas';
+import { loadTeamSpec } from '@crew/core';
+import type { TeamSpecOverrides } from '@crew/core';
 import { Effect } from 'effect';
 
-import { makeClient, withDaemon } from '@rigs/api/client';
+import { makeClient, withDaemon } from '@crew/api/client';
 
 export const upUsage = 'usage: rig up <spec> [--cwd <folder>] [--team <name>]';
 export const downUsage = 'usage: rig down <team>';

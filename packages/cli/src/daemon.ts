@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
+import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@crew/api/schemas';
 
 export const daemonUsage = 'usage: rig daemon <start|stop>';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest';
-import type { PsResponse } from '@rigs/api/schemas';
+import type { PsResponse } from '@crew/api/schemas';
 import type { UserMailResponse } from '../api.ts';
 import { arrived, needsOf } from './needs.ts';
 

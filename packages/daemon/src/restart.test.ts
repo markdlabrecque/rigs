@@ -5,8 +5,8 @@ import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Layer, Stream } from 'effect';
 import { SqlClient } from 'effect/sql';
-import { Inbox, InboxMigrations } from '@rigs/core';
-import type { SeatEvent } from '@rigs/core';
+import { Inbox, InboxMigrations } from '@crew/core';
+import type { SeatEvent } from '@crew/core';
 
 import { DOORBELL_LINE, SeatFollower } from './events.ts';
 import { down, restoreSeats, sessionStart, startSeat } from './handlers.ts';

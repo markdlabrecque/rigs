@@ -1,5 +1,5 @@
 {
-  "name": "@rigs/cli",
+  "name": "@crew/cli",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,9 +8,9 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
-    "@rigs/api": "workspace:*",
-    "@rigs/core": "workspace:*",
-    "@rigs/ui": "workspace:*",
+    "@crew/api": "workspace:*",
+    "@crew/core": "workspace:*",
+    "@crew/ui": "workspace:*",
     "effect": "4.2.1"
   }
 }

@@ -1,5 +1,5 @@
-import { resolveSocketPath } from '@rigs/api/schemas';
-import { resolveUiPort, serveUi } from '@rigs/ui/server';
+import { resolveSocketPath } from '@crew/api/schemas';
+import { resolveUiPort, serveUi } from '@crew/ui/server';
 
 export const uiUsage = 'usage: rig ui';
 

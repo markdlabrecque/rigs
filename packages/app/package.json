@@ -1,5 +1,5 @@
 {
-  "name": "@rigs/app",
+  "name": "@crew/app",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,5 +1,5 @@
 {
-  "name": "@rigs/hooks",
+  "name": "@crew/hooks",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "test": "bun --bun vitest run"
   },
   "dependencies": {
-    "@rigs/api": "workspace:*",
+    "@crew/api": "workspace:*",
     "effect": "4.2.1"
   }
 }

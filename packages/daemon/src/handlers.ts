@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from 'effect/http-api';
 import { Clock, Effect, Layer } from 'effect';
-import { RigsApi } from '@rigs/api/http';
-import { AccountNeedsLauncher, InboxMessageNotFound, SeatNotFound, InboxWrongState } from '@rigs/api/schemas';
+import { CrewApi } from '@crew/api/http';
+import { AccountNeedsLauncher, InboxMessageNotFound, SeatNotFound, InboxWrongState } from '@crew/api/schemas';
 import type {
   PostToolUseInput,
   DownRequest,
@@ -10,10 +10,10 @@ import type {
   SessionStartInput,
   StopInput,
   UpRequest,
-} from '@rigs/api/schemas';
-import { Inbox } from '@rigs/core';
-import type { Account } from '@rigs/core';
-import type { MessageRow, SeatRow } from '@rigs/core';
+} from '@crew/api/schemas';
+import { Inbox } from '@crew/core';
+import type { Account } from '@crew/core';
+import type { MessageRow, SeatRow } from '@crew/core';
 
 import { readFileSync } from 'node:fs';
 
@@ -425,7 +425,7 @@ export const teamMessages = Effect.fn('handlers.teamMessages')(function* (team: 
 });
 
 // An unknown seat is a declared 404; other errors (host or database failures) become 500s.
-const MessagesLive = HttpApiBuilder.group(RigsApi, 'messages', (handlers) =>
+const MessagesLive = HttpApiBuilder.group(CrewApi, 'messages', (handlers) =>
   handlers.handle('send', ({ payload }) =>
     sendMessage(payload).pipe(Effect.catchIf((e) => e._tag !== 'SeatNotFound', Effect.die)),
   ),
@@ -435,20 +435,20 @@ const isUndeclared = <E extends { readonly _tag: string }>(
   error: E,
 ): error is Exclude<E, InboxMessageNotFound | InboxWrongState> =>
   error._tag !== 'InboxMessageNotFound' && error._tag !== 'InboxWrongState';
-const InboxLive = HttpApiBuilder.group(RigsApi, 'inbox', (handlers) =>
+const InboxLive = HttpApiBuilder.group(CrewApi, 'inbox', (handlers) =>
   handlers
     .handle('list', ({ query }) => listInbox(query.seat).pipe(Effect.orDie))
     .handle('claim', ({ payload }) => claimMessage(payload).pipe(Effect.catchIf(isUndeclared, Effect.die)))
     .handle('done', ({ payload }) => doneMessage(payload).pipe(Effect.catchIf(isUndeclared, Effect.die))),
 );
-const HooksLive = HttpApiBuilder.group(RigsApi, 'hooks', (handlers) =>
+const HooksLive = HttpApiBuilder.group(CrewApi, 'hooks', (handlers) =>
   handlers
     .handle('promptSubmit', ({ query }) => promptSubmit(query.seat).pipe(Effect.orDie))
     .handle('postToolUse', ({ query, payload }) => postToolUse(query.seat, payload).pipe(Effect.orDie))
     .handle('sessionStart', ({ query, payload }) => sessionStart(query.seat, payload).pipe(Effect.orDie))
     .handle('stop', ({ query, payload }) => stop(query.seat, payload).pipe(Effect.orDie)),
 );
-const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
+const SeatsLive = HttpApiBuilder.group(CrewApi, 'seats', (handlers) =>
   handlers
     .handle('ps', () => ps().pipe(Effect.orDie))
     .handle('get', ({ params }) =>
@@ -456,7 +456,7 @@ const SeatsLive = HttpApiBuilder.group(RigsApi, 'seats', (handlers) =>
     ),
 );
 
-const TeamsLive = HttpApiBuilder.group(RigsApi, 'teams', (handlers) =>
+const TeamsLive = HttpApiBuilder.group(CrewApi, 'teams', (handlers) =>
   handlers
     .handle('up', ({ payload }) =>
       up(payload).pipe(

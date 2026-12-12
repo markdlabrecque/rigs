@@ -6,9 +6,9 @@ import { HttpApiBuilder } from 'effect/http-api';
 import { HttpRouter } from 'effect/http';
 import { Effect, Layer } from 'effect';
 import type { Duration } from 'effect';
-import { RigsApi } from '@rigs/api/http';
-import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@rigs/api/schemas';
-import { Inbox, InboxMigrations } from '@rigs/core';
+import { CrewApi } from '@crew/api/http';
+import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@crew/api/schemas';
+import { Inbox, InboxMigrations } from '@crew/core';
 
 import { DEFAULT_REDELIVERY_TIMEOUT, DEFAULT_WAKING_TIMEOUT, SeatFollower } from './events.ts';
 import { HandlersLive, restoreSeats } from './handlers.ts';
@@ -62,7 +62,7 @@ const ReconcileLive = Layer.effectDiscard(
   }),
 ).pipe(Layer.provideMerge(FollowerLive));
 
-const ApiLive = HttpApiBuilder.layer(RigsApi).pipe(Layer.provide(HandlersLive));
+const ApiLive = HttpApiBuilder.layer(CrewApi).pipe(Layer.provide(HandlersLive));
 
 const ServerLive = HttpRouter.serve(ApiLive).pipe(
   Layer.provide(BunHttpServer.layer({ unix: socket })),

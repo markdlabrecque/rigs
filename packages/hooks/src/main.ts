@@ -8,7 +8,7 @@ import {
   StopReply,
   UserPromptSubmitInput,
   UserPromptSubmitReply,
-} from '@rigs/api/schemas';
+} from '@crew/api/schemas';
 import { Schema } from 'effect';
 
 type Env = Readonly<Record<string, string | undefined>>;
