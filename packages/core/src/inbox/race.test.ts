@@ -1,10 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { SqliteClient } from '@effect/sql-sqlite-bun';
 import { SqlClient } from 'effect/sql';
-import { afterAll, describe, expect, it } from '@effect/vitest';
+import { describe, expect, it } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
 
 import { Inbox } from './inbox.ts';
@@ -21,17 +17,12 @@ const rng = (seed: number) => () => {
   return seed / 4_294_967_296;
 };
 
-const dir = mkdtempSync(join(tmpdir(), 'rigs-race-'));
 const TestLayer = Inbox.layer.pipe(
   Layer.provideMerge(InboxMigrations),
-  Layer.provideMerge(SqliteClient.layer({ filename: join(dir, 'race.db') })),
+  Layer.provideMerge(SqliteClient.layer({ filename: ':memory:' })),
 );
 
 describe('Inbox races', () => {
-  afterAll(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-
   it.effect('leaves no mail queued on an idle seat after concurrent sends and turn ends', () =>
     Effect.gen(function* () {
       const inbox = yield* Inbox;
