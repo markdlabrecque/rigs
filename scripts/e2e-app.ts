@@ -16,10 +16,11 @@
  *   3. the app prints its `rig ui: http://...` line and that server's /api/seats lists both seats live,
  *   4. a screenshot of the app window is saved (its path is printed; it is removed with the temp folder unless
  *      RIGS_E2E_KEEP_SHOT names a file to copy it to),
- *   5. closing the window (`hyprctl dispatch closewindow pid:<app pid>`) makes the app exit and leaves no `rig ui`
+ *   5. closing the window (`hyprctl dispatch closewindow pid:<app pid>`) hides it: the app and its `rig ui` keep
+ *      running, then quitting through the tray menu (see e2e-tray.ts) makes the app exit and leaves no `rig ui`
  *      child behind,
  *   6. the daemon is still running.
- * The Mac half is the owner's manual step in docs/app.md.
+ * Needs a StatusNotifierItem tray host for the quit step. The Mac half is the owner's manual step in docs/app.md.
  */
 import { copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,8 +29,10 @@ import { Schema } from 'effect';
 
 import { SeatsResponse } from '../packages/ui/src/api.ts';
 import { log, makeHarness } from './e2e-lib.ts';
+import { makeTray } from './e2e-tray-lib.ts';
 
 const h = makeHarness({ name: 'app', startDaemon: false });
+const { findItem, quitFromTray, hyprClose } = makeTray(h);
 
 const team = 'duo';
 const seatA = `alpha@${team}`;
@@ -171,15 +174,19 @@ await h.main(async () => {
     log(`screenshot copied to ${keep}`);
   }
 
-  // Hyprland 0.56 takes Lua dispatchers; older versions take `closewindow pid:<pid>`.
-  const lua = await h.run(['hyprctl', 'dispatch', `hl.dsp.window.close({ window = "pid:${app.pid}" })`], {
-    allowFail: true,
-  });
-  if (!lua.startsWith('ok')) {
-    await h.run(['hyprctl', 'dispatch', 'closewindow', `pid:${app.pid}`]);
-  }
+  // Closing the window hides it: the app, its rig ui child and its tray item stay.
+  await hyprClose(app.pid);
+  await Bun.sleep(3000);
+  h.check(alive(app.pid), 'the app is still running after the window closed');
+  h.check(children.every(alive), 'the rig ui child is still running after the window closed');
+  const gone = await clientOf(app.pid);
+  h.check(gone === undefined, 'the window is gone from hyprctl clients');
+
+  // Quitting is through the tray menu.
+  const item = await h.until('the app tray item in the StatusNotifierWatcher', 30_000, () => findItem(app.pid));
+  await quitFromTray(item);
   const code = await Promise.race([app.exited, Bun.sleep(30_000).then(() => undefined)]);
-  h.check(code !== undefined, `the app exited after the window closed (exit ${code})`);
+  h.check(code !== undefined, `the app exited after tray Quit (exit ${code})`);
   await Bun.sleep(1000);
   h.check(
     children.every((child) => !alive(child)),
