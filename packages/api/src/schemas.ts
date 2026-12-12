@@ -113,7 +113,7 @@ export type StopReply = typeof StopReply.Type;
 export const SessionStartReply = strictReply(Schema.Record(Schema.String, Schema.Never));
 export type SessionStartReply = typeof SessionStartReply.Type;
 
-/** The person, as sender (rig send without RIGS_SEAT, and the rig ui page) and as address. */
+/** The person, as sender (crew send without CREW_SEAT, and the crew ui page) and as address. */
 export const USER_SENDER = USER_ADDRESS;
 
 export const SendRequest = Schema.Struct({
@@ -240,7 +240,7 @@ export class SeatNotFound extends Schema.TaggedError<SeatNotFound>()(
   }
 }
 
-/** `up` needs an account pin, which only the launcher (`RIGS_CLAUDE`) understands. Nothing was started. */
+/** `up` needs an account pin, which only the launcher (`CREW_CLAUDE`) understands. Nothing was started. */
 export class AccountNeedsLauncher extends Schema.TaggedError<AccountNeedsLauncher>()(
   'AccountNeedsLauncher',
   { seats: Schema.Array(Schema.String), message: Schema.String },
@@ -262,31 +262,31 @@ export class InboxWrongState extends Schema.TaggedError<InboxWrongState>()(
 ) {}
 
 /**
- * Where the daemon listens: `RIGS_SOCKET` if set, else `rigs.sock` under `XDG_RUNTIME_DIR`, else under `/tmp`.
+ * Where the daemon listens: `CREW_SOCKET` if set, else `crew.sock` under `XDG_RUNTIME_DIR`, else under `/tmp`.
  * Takes the environment as a parameter so callers and tests control it.
  */
 export const resolveSocketPath = (env: Readonly<Record<string, string | undefined>>): string => {
-  const explicit = env['RIGS_SOCKET'];
+  const explicit = env['CREW_SOCKET'];
   if (explicit !== undefined && explicit !== '') {
     return explicit;
   }
   const runtimeDir = env['XDG_RUNTIME_DIR'];
-  return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/rigs.sock`;
+  return `${runtimeDir !== undefined && runtimeDir !== '' ? runtimeDir : '/tmp'}/crew.sock`;
 };
 
-/** The hc session Rigs' seats live in: `HC_SESSION` if set, else `rigs`, never the person's default session. */
+/** The hc session Crew' seats live in: `HC_SESSION` if set, else `crew`, never the person's default session. */
 export const resolveHcSession = (env: Readonly<Record<string, string | undefined>>): string =>
-  env['HC_SESSION'] ?? 'rigs';
+  env['HC_SESSION'] ?? 'crew';
 
 /**
- * The folder for daemon state (database, pid file, log): `RIGS_STATE_DIR` if set, else `rigs` under
- * `XDG_STATE_HOME`, else `~/.local/state/rigs`.
+ * The folder for daemon state (database, pid file, log): `CREW_STATE_DIR` if set, else `crew` under
+ * `XDG_STATE_HOME`, else `~/.local/state/crew`.
  */
 export const resolveStateDir = (env: Readonly<Record<string, string | undefined>>): string => {
-  const explicit = env['RIGS_STATE_DIR'];
+  const explicit = env['CREW_STATE_DIR'];
   if (explicit !== undefined) {
     return explicit;
   }
   const stateHome = env['XDG_STATE_HOME'];
-  return `${stateHome !== undefined ? stateHome : `${homedir()}/.local/state`}/rigs`;
+  return `${stateHome !== undefined ? stateHome : `${homedir()}/.local/state`}/crew`;
 };

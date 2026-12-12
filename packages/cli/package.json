@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun build --compile --minify --bytecode --outfile dist/rig src/main.ts",
+    "build": "bun build --compile --minify --bytecode --outfile dist/crew src/main.ts",
     "typecheck": "tsrs --noEmit -p tsconfig.json",
     "test": "bun --bun vitest run"
   },

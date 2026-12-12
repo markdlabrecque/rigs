@@ -68,7 +68,7 @@ export interface RequeueResult {
   readonly action: ArrivalAction | undefined;
 }
 
-export class Inbox extends Context.Service<Inbox>()('rigs/core/inbox/Inbox', {
+export class Inbox extends Context.Service<Inbox>()('crew/core/inbox/Inbox', {
   make: Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 

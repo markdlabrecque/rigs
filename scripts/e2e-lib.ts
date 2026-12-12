@@ -3,7 +3,7 @@
  * hc, so none of this is part of `bun run check` or CI.
  *
  * A harness owns a temporary folder with the daemon's state, its socket and a private HC_SESSION. `start()` builds
- * `rig` and `rig-hook`, starts an hc core and the daemon; `finish()` kills the seats, stops both and removes the
+ * `crew` and `crew-hook`, starts an hc core and the daemon; `finish()` kills the seats, stops both and removes the
  * folder, then exits non-zero if any check failed.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { hcName } from '../packages/core/src/seat.ts';
 export type Env = Record<string, string>;
 
 /** The fixed line the daemon types to wake an idle seat. */
-export const DOORBELL = '[rig] You have new messages.';
+export const DOORBELL = '[crew] You have new messages.';
 
 /** Reads `value.status.state` (hc's terminal facts) or `value.state` (the daemon's reply) when it is a string. */
 export const stateOf = (value: unknown, viaStatus: boolean): string | undefined => {
@@ -57,19 +57,19 @@ export const until = async <T>(what: string, timeoutMs: number, probe: () => Pro
 
 export const makeHarness = (options: {
   readonly name: string;
-  /** Set to false when the script starts the daemon itself (with `rig daemon start`). Default true. */
+  /** Set to false when the script starts the daemon itself (with `crew daemon start`). Default true. */
   readonly startDaemon?: boolean;
 }) => {
   const root = resolve(import.meta.dir, '..');
-  const tempDir = mkdtempSync(join(tmpdir(), `rigs-${options.name}-`));
+  const tempDir = mkdtempSync(join(tmpdir(), `crew-${options.name}-`));
   const stateDir = join(tempDir, 'state');
   mkdirSync(stateDir, { recursive: true });
-  const socket = join(tempDir, 'rigs.sock');
-  const session = `rigs-${options.name}-${process.pid}`;
-  const trustedDir = process.env['RIGS_E2E_TRUSTED_DIR'] ?? root;
-  const hookBinary = join(root, 'packages/hooks/dist/rig-hook');
-  const rigBinary = join(root, 'packages/cli/dist/rig');
-  const daemonBinary = join(root, 'packages/daemon/dist/rigs-daemon');
+  const socket = join(tempDir, 'crew.sock');
+  const session = `crew-${options.name}-${process.pid}`;
+  const trustedDir = process.env['CREW_E2E_TRUSTED_DIR'] ?? root;
+  const hookBinary = join(root, 'packages/hooks/dist/crew-hook');
+  const crewBinary = join(root, 'packages/cli/dist/crew');
+  const daemonBinary = join(root, 'packages/daemon/dist/crew-daemon');
   const seats = new Set<string>();
   const cleanups: Array<() => void> = [];
   const failures: Array<string> = [];
@@ -79,11 +79,11 @@ export const makeHarness = (options: {
     Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   env['HC_SESSION'] = session;
-  env['RIGS_SOCKET'] = socket;
-  env['RIGS_STATE_DIR'] = stateDir;
-  env['RIG_HOOK'] = hookBinary;
-  env['RIG_BIN'] = rigBinary;
-  env['RIGS_DAEMON'] = daemonBinary;
+  env['CREW_SOCKET'] = socket;
+  env['CREW_STATE_DIR'] = stateDir;
+  env['CREW_HOOK'] = hookBinary;
+  env['CREW_BIN'] = crewBinary;
+  env['CREW_DAEMON'] = daemonBinary;
 
   const run = async (cmd: ReadonlyArray<string>, runOptions: { cwd?: string; allowFail?: boolean } = {}) => {
     const proc = Bun.spawn([...cmd], { cwd: runOptions.cwd ?? root, env, stdout: 'pipe', stderr: 'pipe' });
@@ -108,8 +108,8 @@ export const makeHarness = (options: {
   const readPane = (seat: string) => run(['hc', 'read', hcName(seat), '--lines', '200'], { allowFail: true });
 
   /**
-   * Writes a team spec (one guidance file shared by every seat) to the temp folder and runs `rig up` on it. The
-   * seats are `name@team`, tracked for cleanup. Returns the exit code and output; `rig up` exits non-zero when a
+   * Writes a team spec (one guidance file shared by every seat) to the temp folder and runs `crew up` on it. The
+   * seats are `name@team`, tracked for cleanup. Returns the exit code and output; `crew up` exits non-zero when a
    * seat comes up blocked, which is not an error here.
    */
   const up = async (
@@ -129,7 +129,7 @@ export const makeHarness = (options: {
     }
     const spec = join(tempDir, `team-${team}.yaml`);
     writeFileSync(spec, `${lines.join('\n')}\n`);
-    const proc = Bun.spawn([rigBinary, 'up', spec], { cwd: root, env, stdout: 'pipe', stderr: 'pipe' });
+    const proc = Bun.spawn([crewBinary, 'up', spec], { cwd: root, env, stdout: 'pipe', stderr: 'pipe' });
     const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
     return { code: await proc.exited, out: `${out.trim()} ${err.trim()}`.trim() };
   };
@@ -170,7 +170,7 @@ export const makeHarness = (options: {
 
   /** Prints the versions, builds the binaries, starts the hc core and the daemon. */
   const start = async () => {
-    log(`claude: ${await run([process.env['RIGS_CLAUDE'] ?? 'claude', '--version'])}`);
+    log(`claude: ${await run([process.env['CREW_CLAUDE'] ?? 'claude', '--version'])}`);
     log(`hc: ${await run(['hc', '--version'])}`);
     log(`bun: ${Bun.version}`);
     log(`HC_SESSION=${session} state=${stateDir}`);
@@ -198,7 +198,7 @@ export const makeHarness = (options: {
     }
     daemon?.kill();
     if (options.startDaemon === false) {
-      await run([rigBinary, 'daemon', 'stop'], { allowFail: true });
+      await run([crewBinary, 'daemon', 'stop'], { allowFail: true });
     }
     await run(['hc', 'server', 'stop'], { allowFail: true });
     for (const extra of cleanups) {
@@ -230,7 +230,7 @@ export const makeHarness = (options: {
     session,
     trustedDir,
     hookBinary,
-    rigBinary,
+    crewBinary,
     daemonBinary,
     env,
     run,

@@ -18,4 +18,4 @@ export const withDaemon = <A, E>(socket: string, effect: Effect.Effect<A, E, Htt
   );
 
 /** The daemon's typed API client; provide it with `withDaemon`. */
-export const makeClient = HttpApiClient.make(CrewApi, { baseUrl: 'http://rigs' });
+export const makeClient = HttpApiClient.make(CrewApi, { baseUrl: 'http://crew' });

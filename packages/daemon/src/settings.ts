@@ -5,12 +5,12 @@ const shellQuote = (value: string): string => `'${value.replaceAll("'", `'\\''`)
 
 /**
  * The hook settings every seat is launched with (`claude --settings <file>`): `UserPromptSubmit`,
- * `PostToolUse`, `SessionStart` and `Stop` run `rig-hook` in the matching mode; the seat may run `rig send` and `rig inbox` without a prompt. The socket goes in the command because the seat's environment is the terminal host's,
+ * `PostToolUse`, `SessionStart` and `Stop` run `crew-hook` in the matching mode; the seat may run `crew send` and `crew inbox` without a prompt. The socket goes in the command because the seat's environment is the terminal host's,
  * not the daemon's.
  */
 export const hookSettings = (options: {
   readonly hookBinary: string;
-  readonly rigPath: string;
+  readonly crewPath: string;
   readonly socket: string;
 }) => {
   const entry = (mode: string) => [
@@ -18,13 +18,13 @@ export const hookSettings = (options: {
       hooks: [
         {
           type: 'command',
-          command: `RIGS_SOCKET=${shellQuote(options.socket)} ${shellQuote(options.hookBinary)} ${mode}`,
+          command: `CREW_SOCKET=${shellQuote(options.socket)} ${shellQuote(options.hookBinary)} ${mode}`,
         },
       ],
     },
   ];
   return {
-    permissions: { allow: [`Bash(${options.rigPath} send:*)`, `Bash(${options.rigPath} inbox:*)`] },
+    permissions: { allow: [`Bash(${options.crewPath} send:*)`, `Bash(${options.crewPath} inbox:*)`] },
     hooks: {
       UserPromptSubmit: entry('prompt-submit'),
       PostToolUse: entry('post-tool-use'),
@@ -37,7 +37,7 @@ export const hookSettings = (options: {
 /** Writes the hook settings under the daemon's state folder, never into an account's settings. Returns the path. */
 export const writeHookSettings = (
   stateDir: string,
-  options: { readonly hookBinary: string; readonly rigPath: string; readonly socket: string },
+  options: { readonly hookBinary: string; readonly crewPath: string; readonly socket: string },
 ): string => {
   mkdirSync(stateDir, { recursive: true });
   const path = join(stateDir, 'hook-settings.json');

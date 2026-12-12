@@ -24,12 +24,12 @@ const decodeJsonWith = <S extends Schema.Codec<unknown, unknown>>(schema: S, tex
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    throw new HookError(`rig-hook: ${what} is not valid JSON: ${describeError(error)}`, { cause: error });
+    throw new HookError(`crew-hook: ${what} is not valid JSON: ${describeError(error)}`, { cause: error });
   }
   try {
     return Schema.decodeUnknownSync(schema)(parsed);
   } catch (error) {
-    throw new HookError(`rig-hook: invalid ${what}: ${describeError(error)}`, { cause: error });
+    throw new HookError(`crew-hook: invalid ${what}: ${describeError(error)}`, { cause: error });
   }
 };
 
@@ -44,26 +44,26 @@ const forward = async (
   stdin: string,
   env: Env,
 ): Promise<string> => {
-  const seat = env['RIGS_SEAT'];
+  const seat = env['CREW_SEAT'];
   if (seat === undefined || seat === '') {
-    throw new HookError('rig-hook: RIGS_SEAT is not set');
+    throw new HookError('crew-hook: CREW_SEAT is not set');
   }
   const input = decodeJsonWith(options.input, stdin, `${options.name} input`);
   const socket = resolveSocketPath(env);
   let response: Response;
   try {
-    response = await fetch(`http://rigs${options.path}?seat=${encodeURIComponent(seat)}`, {
+    response = await fetch(`http://crew${options.path}?seat=${encodeURIComponent(seat)}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(input),
       unix: socket,
     });
   } catch (error) {
-    throw new HookError(`rig-hook: cannot reach the daemon at ${socket}: ${describeError(error)}`, { cause: error });
+    throw new HookError(`crew-hook: cannot reach the daemon at ${socket}: ${describeError(error)}`, { cause: error });
   }
   const text = await response.text();
   if (!response.ok) {
-    throw new HookError(`rig-hook: daemon replied ${response.status}: ${text}`);
+    throw new HookError(`crew-hook: daemon replied ${response.status}: ${text}`);
   }
   return JSON.stringify(decodeJsonWith(options.reply, text, 'daemon reply'));
 };
@@ -96,7 +96,7 @@ const run = async (argv: ReadonlyArray<string>, env: Env): Promise<string> => {
     return forward(MODES[event], await Bun.stdin.text(), env);
   }
   throw new HookError(
-    `rig-hook: unknown event ${event === undefined ? '(none)' : `"${event}"`}; expected prompt-submit, post-tool-use, session-start or stop`,
+    `crew-hook: unknown event ${event === undefined ? '(none)' : `"${event}"`}; expected prompt-submit, post-tool-use, session-start or stop`,
   );
 };
 

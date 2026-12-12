@@ -40,4 +40,4 @@ export interface TerminalHostShape {
   readonly kill: (seat: string) => Effect.Effect<void, HostError>;
 }
 
-export class TerminalHost extends Context.Service<TerminalHost, TerminalHostShape>()('rigs/daemon/host/TerminalHost') {}
+export class TerminalHost extends Context.Service<TerminalHost, TerminalHostShape>()('crew/daemon/host/TerminalHost') {}

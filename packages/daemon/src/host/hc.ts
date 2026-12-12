@@ -8,7 +8,7 @@ import { HostError, TerminalHost } from './terminal-host.ts';
 import type { SeatStatus } from './terminal-host.ts';
 
 /** Every seat's terminal carries this label, set to the seat's hc name, so a subscription can find it. */
-export const SEAT_LABEL = 'rigs-seat';
+export const SEAT_LABEL = 'crew-seat';
 
 /** `$XDG_RUNTIME_DIR/herdr-core/<HC_SESSION>.sock`. */
 export const hcSocketPath = (env: Readonly<Record<string, string | undefined>>): string => {

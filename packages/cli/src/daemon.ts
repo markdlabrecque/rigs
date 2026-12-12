@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { join } from 'node:path';
 import { resolveHcSession, resolveSocketPath, resolveStateDir } from '@crew/api/schemas';
 
-export const daemonUsage = 'usage: rig daemon <start|stop>';
+export const daemonUsage = 'usage: crew daemon <start|stop>';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -43,7 +43,7 @@ const waitFor = async (done: () => boolean, timeoutMs: number): Promise<boolean>
   return done();
 };
 
-/** Runs `hc server start` in Rigs' hc session (a no-op when running). Resolves to a failure reason, or undefined. */
+/** Runs `hc server start` in Crew' hc session (a no-op when running). Resolves to a failure reason, or undefined. */
 const startHcCore = async (env: Env): Promise<string | undefined> => {
   try {
     const proc = Bun.spawn(['hc', 'server', 'start'], {
@@ -73,7 +73,7 @@ const start = async (env: Env) => {
   }
   const hcFailure = await startHcCore(env);
   if (hcFailure !== undefined) {
-    process.stderr.write(`rig: cannot start hc's core: ${hcFailure}\n`);
+    process.stderr.write(`crew: cannot start hc's core: ${hcFailure}\n`);
     return 1;
   }
   mkdirSync(stateDir, { recursive: true });
@@ -81,13 +81,13 @@ const start = async (env: Env) => {
   // A socket left by a crashed daemon would pass the wait below at once.
   rmSync(socket, { force: true });
   const log = openSync(join(stateDir, 'daemon.log'), 'a');
-  const binary = env['RIGS_DAEMON'] ?? 'rigs-daemon';
+  const binary = env['CREW_DAEMON'] ?? 'crew-daemon';
   let child: ReturnType<typeof Bun.spawn>;
   try {
     child = Bun.spawn([binary], { detached: true, stdin: 'ignore', stdout: log, stderr: log, env: { ...env } });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`rig: cannot start ${binary}: ${reason}\n`);
+    process.stderr.write(`crew: cannot start ${binary}: ${reason}\n`);
     return 1;
   }
   child.unref();
@@ -95,11 +95,11 @@ const start = async (env: Env) => {
   const ready = await waitFor(() => existsSync(socket) || child.exitCode !== null, START_TIMEOUT_MS);
   if (child.exitCode !== null) {
     rmSync(pidFile, { force: true });
-    process.stderr.write(`rig: daemon exited with code ${child.exitCode}; see ${join(stateDir, 'daemon.log')}\n`);
+    process.stderr.write(`crew: daemon exited with code ${child.exitCode}; see ${join(stateDir, 'daemon.log')}\n`);
     return 1;
   }
   if (!ready) {
-    process.stderr.write(`rig: daemon did not open ${socket} in time; see ${join(stateDir, 'daemon.log')}\n`);
+    process.stderr.write(`crew: daemon did not open ${socket} in time; see ${join(stateDir, 'daemon.log')}\n`);
     return 1;
   }
   process.stdout.write(`daemon started (pid ${child.pid})\n`);
@@ -110,7 +110,7 @@ const stop = async (env: Env) => {
   const pidFile = join(resolveStateDir(env), 'daemon.pid');
   const pid = readPid(pidFile);
   if (pid === undefined) {
-    process.stderr.write('rig: daemon is not running\n');
+    process.stderr.write('crew: daemon is not running\n');
     return 1;
   }
   if (isAlive(pid)) {
@@ -118,11 +118,11 @@ const stop = async (env: Env) => {
       process.kill(pid, 'SIGTERM');
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`rig: cannot signal pid ${pid}: ${reason}\n`);
+      process.stderr.write(`crew: cannot signal pid ${pid}: ${reason}\n`);
       return 1;
     }
     if (!(await waitFor(() => !isAlive(pid), STOP_TIMEOUT_MS))) {
-      process.stderr.write(`rig: daemon (pid ${pid}) did not exit in time\n`);
+      process.stderr.write(`crew: daemon (pid ${pid}) did not exit in time\n`);
       return 1;
     }
   }
@@ -131,7 +131,7 @@ const stop = async (env: Env) => {
   return 0;
 };
 
-/** `rig daemon <start|stop>`: resolves to the exit code. */
+/** `crew daemon <start|stop>`: resolves to the exit code. */
 export const daemon = async (args: ReadonlyArray<string>, env: Env) => {
   const [action] = args;
   if (action === 'start') {

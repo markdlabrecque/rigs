@@ -2,7 +2,7 @@ import { describe, expect, it } from '@effect/vitest';
 
 import { claudeCodeArgv } from './claude-code.ts';
 
-const env = { CLAUDE_CONFIG_DIR: '/x', CLAUDECODE: '1', HOME: '/home/a', RIGS_CLAUDE: '/bin/router' };
+const env = { CLAUDE_CONFIG_DIR: '/x', CLAUDECODE: '1', HOME: '/home/a', CREW_CLAUDE: '/bin/router' };
 
 describe('claudeCodeArgv', () => {
   it('removes every CLAUDE* variable and keeps the rest', () => {
@@ -13,8 +13,8 @@ describe('claudeCodeArgv', () => {
       'CLAUDECODE',
       '-u',
       'CLAUDE_CONFIG_DIR',
-      'RIGS_SEAT=dev',
-      'RIGS_SOCKET=/run/r.sock',
+      'CREW_SEAT=dev',
+      'CREW_SOCKET=/run/r.sock',
       '/bin/router',
       '--settings',
       '/s.json',
@@ -27,8 +27,8 @@ describe('claudeCodeArgv', () => {
   it('defaults the launcher to claude', () => {
     expect(claudeCodeArgv({ seat: 'a', settingsFile: 's', socket: '/k', guidance: 'G', env: {} })).toEqual([
       'env',
-      'RIGS_SEAT=a',
-      'RIGS_SOCKET=/k',
+      'CREW_SEAT=a',
+      'CREW_SOCKET=/k',
       'claude',
       '--settings',
       's',
@@ -53,8 +53,8 @@ describe('claudeCodeArgv', () => {
       'CLAUDECODE',
       '-u',
       'CLAUDE_CONFIG_DIR',
-      'RIGS_SEAT=dev',
-      'RIGS_SOCKET=/run/r.sock',
+      'CREW_SEAT=dev',
+      'CREW_SOCKET=/run/r.sock',
       '/bin/router',
       '--work',
       '--settings',
@@ -80,8 +80,8 @@ describe('claudeCodeArgv', () => {
       'CLAUDECODE',
       '-u',
       'CLAUDE_CONFIG_DIR',
-      'RIGS_SEAT=dev',
-      'RIGS_SOCKET=/run/r.sock',
+      'CREW_SEAT=dev',
+      'CREW_SOCKET=/run/r.sock',
       '/bin/router',
       '--personal',
       '--settings',
@@ -114,8 +114,8 @@ describe('claudeCodeArgv', () => {
       'CLAUDECODE',
       '-u',
       'CLAUDE_CONFIG_DIR',
-      'RIGS_SEAT=dev',
-      'RIGS_SOCKET=/run/r.sock',
+      'CREW_SEAT=dev',
+      'CREW_SOCKET=/run/r.sock',
       '/bin/router',
       '--work',
       '--resume',
