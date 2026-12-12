@@ -10,12 +10,14 @@
  *   RIGS_E2E_TRUSTED_DIR   a folder already trusted in the seat's account (default: this repository).
  *
  * `rig daemon start` and a one-seat `rig up`; the seat is told a random codeword. Then:
- *   1. the seat's claude process is killed, the daemon is stopped and started, `rig up` says `resumed`, and the
- *      seat still knows the codeword. A message sent with `rig send` while the seat is dead is held, and the
- *      resumed seat replies to it,
- *   2. the daemon is stopped, `hc server stop` ends the core, `rig daemon start` brings the core back, `rig up`
- *      says `resumed`, and the seat still knows the codeword.
- * After each `rig up`, `rig ps --seat` shows the same folder and guidance as before.
+ *   1. the seat's claude process is killed with the daemon still running. The script waits for `rig ps` to show
+ *      the seat `dead`. A message sent with `rig send` to the dead seat is held (`queued`). `rig up` says
+ *      `resumed`, the seat still knows the codeword and replies to the held message,
+ *   2. the daemon is stopped, `hc server stop` ends the core, `rig daemon start` brings the core back. The daemon
+ *      resumes seats on start (#41), so the script waits for `rig ps` to show the seat not dead. `rig up` then
+ *      says `already running; nothing changed` and the seat still knows the codeword.
+ * After each `rig up`, `rig ps --seat` shows the same folder and guidance as before. Auto-restore delivering
+ * queued mail is covered by e2e-autorestore.ts.
  */
 
 import { hcName } from '../packages/core/src/seat.ts';
@@ -59,10 +61,14 @@ const recall = async (word: string, label: string) => {
 /** Stored folder and guidance as `rig ps --seat` shows them. */
 const stored = (text: string) => ({ cwd: text.includes(h.trustedDir), guidance: text.includes(role) });
 
-const restoreUp = async (label: string) => {
+/** The seat's state in `rig ps` (`live`, `dead`, ...), or undefined when it isn't listed. */
+const seatState = async (): Promise<string | undefined> =>
+  new RegExp(`^\\s+${seat} (\\S+)`, 'm').exec(await rig('ps'))?.[1];
+
+const restoreUp = async (label: string, expected: string) => {
   const up = await h.up(team, [{ name: 'keeper', cwd: h.trustedDir }]);
   log(`rig up (${label}): exit ${up.code} ${up.out}`);
-  h.check(up.out.includes('resumed'), `${label}: rig up says resumed`);
+  h.check(up.out.includes(expected), `${label}: rig up says ${expected}`);
   await h.waitReady(seat);
   const ps = await rig('ps', '--seat', seat);
   const now = stored(ps);
@@ -112,7 +118,7 @@ await h.main(async () => {
   );
   await tell(word);
 
-  // Case 1: the claude process dies and the daemon restarts.
+  // Case 1: the claude process dies; the daemon keeps running.
   const pid = await hcPid();
   if (pid === undefined) {
     throw new Error('hc reports no pid for the seat');
@@ -120,29 +126,35 @@ await h.main(async () => {
   log(`killing claude, pid ${pid}`);
   await h.run(['pkill', '-KILL', '-P', String(pid)], { allowFail: true });
   await h.run(['kill', '-KILL', String(pid)], { allowFail: true });
-  await h.until('hc to report the seat finished', 60_000, async () =>
+  await h.until('hc to report the seat not live', 60_000, async () =>
     (await hcState()) === 'live' ? undefined : true,
   );
-  log(`rig daemon stop: ${await rig('daemon', 'stop')}`);
-  log(`rig daemon start: ${await rig('daemon', 'start')}`);
+  await h.until('rig ps to show the seat dead', 60_000, async () =>
+    (await seatState()) === 'dead' ? true : undefined,
+  );
   // Mail sent while the seat is dead is accepted and held, then arrives once `rig up` resumes the seat.
   const dead = rand();
   const held = await rig('send', seat, `Reply with one line only: the word DEAD, a dash, then ${dead}.`);
   log(`rig send to the dead seat: ${held}`);
   h.check(/\bqueued\b/.test(held), 'a message to the dead seat is accepted and held (queued)');
-  await restoreUp('after a crash and daemon restart');
+  await restoreUp('after a crash', 'resumed');
   let arrived = true;
   await h.waitPane(seat, dashed('DEAD', dead), 240_000).catch(() => {
     arrived = false;
   });
   h.check(arrived, 'the message sent to the dead seat arrives after rig up resumes it');
   await h.waitReady(seat);
-  await recall(word, 'after a crash and daemon restart');
+  await recall(word, 'after a crash');
 
   // Case 2: the daemon and hc's core both go away, as in a reboot.
   log(`rig daemon stop: ${await rig('daemon', 'stop')}`);
   await h.run(['hc', 'server', 'stop'], { allowFail: true });
   log(`rig daemon start: ${await rig('daemon', 'start')}`);
-  await restoreUp('after the daemon and hc core restart');
+  await h.until('rig ps to show the seat not dead', 180_000, async () => {
+    const state = await seatState();
+    return state !== undefined && state !== 'dead' ? true : undefined;
+  });
+  await h.waitReady(seat);
+  await restoreUp('after the daemon and hc core restart', 'already running; nothing changed');
   await recall(word, 'after the daemon and hc core restart');
 });
